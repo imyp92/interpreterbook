@@ -1,8 +1,9 @@
 const std = @import("std");
 const token = @import("./token.zig");
 const Lexer = @import("./lexer.zig").Lexer;
+const Parser = @import("./parser.zig").Parser;
 
-pub fn start(reader: anytype, writer: anytype) !void {
+pub fn start(reader: anytype, writer: anytype, allocator: std.mem.Allocator) !void {
     while (true) {
         try writer.print(">> ", .{});
         try writer.flush();
@@ -20,13 +21,54 @@ pub fn start(reader: anytype, writer: anytype) !void {
 
         if (clean_line.len == 0) continue;
 
-        var l = Lexer.init(clean_line);
+        var arena = std.heap.ArenaAllocator.init(allocator);
+        defer arena.deinit();
 
-        while (true) {
-            const tok = l.nextToken();
-            try writer.print("Type: {s: <10} Literal: {s}\n", .{ @tagName(tok.type), tok.literal });
-            try writer.flush();
-            if (tok.type == .EOF) break;
+        const arena_allocator = arena.allocator();
+
+        var l = Lexer.init(clean_line);
+        var p = Parser.init(&l, arena_allocator);
+
+        const program = p.parseProgram() catch |err| {
+            if (err == error.OutOfMemory) {
+                return error.OutOfMemory;
+            }
+            const errors = p.getErrors();
+            if (errors.len > 0) {
+                try printParserErrors(writer, errors);
+            }
+            continue;
+        };
+        const errors = p.getErrors();
+        if (errors.len > 0) {
+            try printParserErrors(writer, errors);
+            continue;
         }
+
+        try writer.print("{f}\n", .{program});
+        try writer.flush();
     }
+}
+
+fn printParserErrors(writer: anytype, errors: []const []const u8) !void {
+    try writer.writeAll(
+        \\            __,__
+        \\   .--.  .-"     "-.  .--.
+        \\  / .. \/  .-. .-.  \/ .. \
+        \\ | |  '|  /   Y   \  |'  | |
+        \\ | \   \  \ 0 | 0 /  /   / |
+        \\  \ '- ,\.-"""""""-./, -' /
+        \\   ''-' /_   ^ ^   _\ '-''
+        \\       |  \._   _./  |
+        \\       \   \ '~' /   /
+        \\        '._ '-=-' _.'
+        \\           '-----'
+        \\      Woops! We ran into some monkey business here!
+        \\        parser errors:
+        \\
+    );
+    for (errors) |err_msg| {
+        try writer.print("          - {s}\n", .{err_msg});
+    }
+    try writer.flush();
 }

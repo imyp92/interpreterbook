@@ -22,5 +22,5 @@ pub fn main(init: std.process.Init) !void {
     try stdout_writer.print("Feel free to type in commands\n", .{});
     try stdout_writer.flush();
 
-    try interpreter.repl.start(stdin_reader, stdout_writer);
+    try interpreter.repl.start(stdin_reader, stdout_writer, std.heap.page_allocator);
 }

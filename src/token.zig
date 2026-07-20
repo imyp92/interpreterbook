@@ -1,43 +1,43 @@
 const std = @import("std");
 
 pub const TokenType = enum {
-    ILLEGAL,
-    EOF,
+    illegal,
+    eof,
 
     // 식별자 + 리터럴
-    IDENT,
-    INT,
+    ident,
+    int,
 
     // 연산자
-    ASSIGN,
-    PLUS,
-    MINUS,
-    BANG,
-    ASTERISK,
-    SLASH,
+    assign,
+    plus,
+    minus,
+    bang,
+    asterisk,
+    slash,
 
-    EQ,
-    NOT_EQ,
-    LT,
-    GT,
+    eq,
+    not_eq,
+    lt,
+    gt,
 
     // 구분자
-    COMMA,
-    SEMICOLON,
+    comma,
+    semicolon,
 
-    LPAREN,
-    RPAREN,
-    LBRACE,
-    RBRACE,
+    lparen,
+    rparen,
+    lbrace,
+    rbrace,
 
     // 예약어
-    FUNCTION,
-    LET,
-    TRUE,
-    FALSE,
-    IF,
-    ELSE,
-    RETURN,
+    @"fn",
+    let,
+    true,
+    false,
+    @"if",
+    @"else",
+    @"return",
 };
 
 pub const Token = struct {
@@ -46,15 +46,15 @@ pub const Token = struct {
 };
 
 const keywords = std.StaticStringMap(TokenType).initComptime(.{
-    .{ "fn", .FUNCTION },
-    .{ "let", .LET },
-    .{ "true", .TRUE },
-    .{ "false", .FALSE },
-    .{ "if", .IF },
-    .{ "else", .ELSE },
-    .{ "return", .RETURN },
+    .{ "fn", .@"fn" },
+    .{ "let", .let },
+    .{ "true", .true },
+    .{ "false", .false },
+    .{ "if", .@"if" },
+    .{ "else", .@"else" },
+    .{ "return", .@"return" },
 });
 
 pub fn lookupIdent(ident: []const u8) TokenType {
-    return keywords.get(ident) orelse .IDENT;
+    return keywords.get(ident) orelse .ident;
 }

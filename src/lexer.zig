@@ -21,40 +21,40 @@ pub const Lexer = struct {
             '=' => blk: {
                 if (self.peekChar() == '=') {
                     self.readChar();
-                    break :blk token.Token{ .type = .EQ, .literal = "==" };
+                    break :blk token.Token{ .type = .eq, .literal = "==" };
                 } else {
-                    break :blk token.Token{ .type = .ASSIGN, .literal = "=" };
+                    break :blk token.Token{ .type = .assign, .literal = "=" };
                 }
             },
-            '+' => token.Token{ .type = .PLUS, .literal = "+" },
-            '-' => token.Token{ .type = .MINUS, .literal = "-" },
+            '+' => token.Token{ .type = .plus, .literal = "+" },
+            '-' => token.Token{ .type = .minus, .literal = "-" },
             '!' => blk: {
                 if (self.peekChar() == '=') {
                     self.readChar();
-                    break :blk token.Token{ .type = .NOT_EQ, .literal = "!=" };
+                    break :blk token.Token{ .type = .not_eq, .literal = "!=" };
                 } else {
-                    break :blk token.Token{ .type = .BANG, .literal = "!" };
+                    break :blk token.Token{ .type = .bang, .literal = "!" };
                 }
             },
-            '/' => token.Token{ .type = .SLASH, .literal = "/" },
-            '*' => token.Token{ .type = .ASTERISK, .literal = "*" },
-            '<' => token.Token{ .type = .LT, .literal = "<" },
-            '>' => token.Token{ .type = .GT, .literal = ">" },
-            ';' => token.Token{ .type = .SEMICOLON, .literal = ";" },
-            ',' => token.Token{ .type = .COMMA, .literal = "," },
-            '(' => token.Token{ .type = .LPAREN, .literal = "(" },
-            ')' => token.Token{ .type = .RPAREN, .literal = ")" },
-            '{' => token.Token{ .type = .LBRACE, .literal = "{" },
-            '}' => token.Token{ .type = .RBRACE, .literal = "}" },
-            0 => token.Token{ .type = .EOF, .literal = "" },
+            '/' => token.Token{ .type = .slash, .literal = "/" },
+            '*' => token.Token{ .type = .asterisk, .literal = "*" },
+            '<' => token.Token{ .type = .lt, .literal = "<" },
+            '>' => token.Token{ .type = .gt, .literal = ">" },
+            ';' => token.Token{ .type = .semicolon, .literal = ";" },
+            ',' => token.Token{ .type = .comma, .literal = "," },
+            '(' => token.Token{ .type = .lparen, .literal = "(" },
+            ')' => token.Token{ .type = .rparen, .literal = ")" },
+            '{' => token.Token{ .type = .lbrace, .literal = "{" },
+            '}' => token.Token{ .type = .rbrace, .literal = "}" },
+            0 => token.Token{ .type = .eof, .literal = "" },
             else => {
                 if (isLetter(self.ch)) {
                     const literal = self.readIdentifier();
                     return token.Token{ .type = token.lookupIdent(literal), .literal = literal };
                 } else if (isDigit(self.ch)) {
-                    return token.Token{ .type = .INT, .literal = self.readNumber() };
+                    return token.Token{ .type = .int, .literal = self.readNumber() };
                 } else {
-                    return token.Token{ .type = .ILLEGAL, .literal = self.input[self.read_position .. self.read_position + 1] };
+                    return token.Token{ .type = .illegal, .literal = self.input[self.read_position .. self.read_position + 1] };
                 }
             },
         };
@@ -136,93 +136,93 @@ test "testNextToken" {
         expected_literal: []const u8,
     }{
         // let five = 5;
-        .{ .expected_type = .LET, .expected_literal = "let" },
-        .{ .expected_type = .IDENT, .expected_literal = "five" },
-        .{ .expected_type = .ASSIGN, .expected_literal = "=" },
-        .{ .expected_type = .INT, .expected_literal = "5" },
-        .{ .expected_type = .SEMICOLON, .expected_literal = ";" },
+        .{ .expected_type = .let, .expected_literal = "let" },
+        .{ .expected_type = .ident, .expected_literal = "five" },
+        .{ .expected_type = .assign, .expected_literal = "=" },
+        .{ .expected_type = .int, .expected_literal = "5" },
+        .{ .expected_type = .semicolon, .expected_literal = ";" },
 
         // let ten = 10;
-        .{ .expected_type = .LET, .expected_literal = "let" },
-        .{ .expected_type = .IDENT, .expected_literal = "ten" },
-        .{ .expected_type = .ASSIGN, .expected_literal = "=" },
-        .{ .expected_type = .INT, .expected_literal = "10" },
-        .{ .expected_type = .SEMICOLON, .expected_literal = ";" },
+        .{ .expected_type = .let, .expected_literal = "let" },
+        .{ .expected_type = .ident, .expected_literal = "ten" },
+        .{ .expected_type = .assign, .expected_literal = "=" },
+        .{ .expected_type = .int, .expected_literal = "10" },
+        .{ .expected_type = .semicolon, .expected_literal = ";" },
 
         // let add = fn(x, y) {
-        .{ .expected_type = .LET, .expected_literal = "let" },
-        .{ .expected_type = .IDENT, .expected_literal = "add" },
-        .{ .expected_type = .ASSIGN, .expected_literal = "=" },
-        .{ .expected_type = .FUNCTION, .expected_literal = "fn" },
-        .{ .expected_type = .LPAREN, .expected_literal = "(" },
-        .{ .expected_type = .IDENT, .expected_literal = "x" },
-        .{ .expected_type = .COMMA, .expected_literal = "," },
-        .{ .expected_type = .IDENT, .expected_literal = "y" },
-        .{ .expected_type = .RPAREN, .expected_literal = ")" },
-        .{ .expected_type = .LBRACE, .expected_literal = "{" },
+        .{ .expected_type = .let, .expected_literal = "let" },
+        .{ .expected_type = .ident, .expected_literal = "add" },
+        .{ .expected_type = .assign, .expected_literal = "=" },
+        .{ .expected_type = .@"fn", .expected_literal = "fn" },
+        .{ .expected_type = .lparen, .expected_literal = "(" },
+        .{ .expected_type = .ident, .expected_literal = "x" },
+        .{ .expected_type = .comma, .expected_literal = "," },
+        .{ .expected_type = .ident, .expected_literal = "y" },
+        .{ .expected_type = .rparen, .expected_literal = ")" },
+        .{ .expected_type = .lbrace, .expected_literal = "{" },
 
         //     x + y;
-        .{ .expected_type = .IDENT, .expected_literal = "x" },
-        .{ .expected_type = .PLUS, .expected_literal = "+" },
-        .{ .expected_type = .IDENT, .expected_literal = "y" },
-        .{ .expected_type = .SEMICOLON, .expected_literal = ";" },
+        .{ .expected_type = .ident, .expected_literal = "x" },
+        .{ .expected_type = .plus, .expected_literal = "+" },
+        .{ .expected_type = .ident, .expected_literal = "y" },
+        .{ .expected_type = .semicolon, .expected_literal = ";" },
 
         // };
-        .{ .expected_type = .RBRACE, .expected_literal = "}" },
-        .{ .expected_type = .SEMICOLON, .expected_literal = ";" },
+        .{ .expected_type = .rbrace, .expected_literal = "}" },
+        .{ .expected_type = .semicolon, .expected_literal = ";" },
 
         // let result = add(five, ten);
-        .{ .expected_type = .LET, .expected_literal = "let" },
-        .{ .expected_type = .IDENT, .expected_literal = "result" },
-        .{ .expected_type = .ASSIGN, .expected_literal = "=" },
-        .{ .expected_type = .IDENT, .expected_literal = "add" },
-        .{ .expected_type = .LPAREN, .expected_literal = "(" },
-        .{ .expected_type = .IDENT, .expected_literal = "five" },
-        .{ .expected_type = .COMMA, .expected_literal = "," },
-        .{ .expected_type = .IDENT, .expected_literal = "ten" },
-        .{ .expected_type = .RPAREN, .expected_literal = ")" },
-        .{ .expected_type = .SEMICOLON, .expected_literal = ";" },
+        .{ .expected_type = .let, .expected_literal = "let" },
+        .{ .expected_type = .ident, .expected_literal = "result" },
+        .{ .expected_type = .assign, .expected_literal = "=" },
+        .{ .expected_type = .ident, .expected_literal = "add" },
+        .{ .expected_type = .lparen, .expected_literal = "(" },
+        .{ .expected_type = .ident, .expected_literal = "five" },
+        .{ .expected_type = .comma, .expected_literal = "," },
+        .{ .expected_type = .ident, .expected_literal = "ten" },
+        .{ .expected_type = .rparen, .expected_literal = ")" },
+        .{ .expected_type = .semicolon, .expected_literal = ";" },
 
-        .{ .expected_type = .BANG, .expected_literal = "!" },
-        .{ .expected_type = .MINUS, .expected_literal = "-" },
-        .{ .expected_type = .SLASH, .expected_literal = "/" },
-        .{ .expected_type = .ASTERISK, .expected_literal = "*" },
-        .{ .expected_type = .INT, .expected_literal = "5" },
-        .{ .expected_type = .SEMICOLON, .expected_literal = ";" },
-        .{ .expected_type = .INT, .expected_literal = "5" },
-        .{ .expected_type = .LT, .expected_literal = "<" },
-        .{ .expected_type = .INT, .expected_literal = "10" },
-        .{ .expected_type = .GT, .expected_literal = ">" },
-        .{ .expected_type = .INT, .expected_literal = "5" },
-        .{ .expected_type = .SEMICOLON, .expected_literal = ";" },
+        .{ .expected_type = .bang, .expected_literal = "!" },
+        .{ .expected_type = .minus, .expected_literal = "-" },
+        .{ .expected_type = .slash, .expected_literal = "/" },
+        .{ .expected_type = .asterisk, .expected_literal = "*" },
+        .{ .expected_type = .int, .expected_literal = "5" },
+        .{ .expected_type = .semicolon, .expected_literal = ";" },
+        .{ .expected_type = .int, .expected_literal = "5" },
+        .{ .expected_type = .lt, .expected_literal = "<" },
+        .{ .expected_type = .int, .expected_literal = "10" },
+        .{ .expected_type = .gt, .expected_literal = ">" },
+        .{ .expected_type = .int, .expected_literal = "5" },
+        .{ .expected_type = .semicolon, .expected_literal = ";" },
 
-        .{ .expected_type = .IF, .expected_literal = "if" },
-        .{ .expected_type = .LPAREN, .expected_literal = "(" },
-        .{ .expected_type = .INT, .expected_literal = "5" },
-        .{ .expected_type = .LT, .expected_literal = "<" },
-        .{ .expected_type = .INT, .expected_literal = "10" },
-        .{ .expected_type = .RPAREN, .expected_literal = ")" },
-        .{ .expected_type = .LBRACE, .expected_literal = "{" },
-        .{ .expected_type = .RETURN, .expected_literal = "return" },
-        .{ .expected_type = .TRUE, .expected_literal = "true" },
-        .{ .expected_type = .SEMICOLON, .expected_literal = ";" },
-        .{ .expected_type = .RBRACE, .expected_literal = "}" },
-        .{ .expected_type = .ELSE, .expected_literal = "else" },
-        .{ .expected_type = .LBRACE, .expected_literal = "{" },
-        .{ .expected_type = .RETURN, .expected_literal = "return" },
-        .{ .expected_type = .FALSE, .expected_literal = "false" },
-        .{ .expected_type = .SEMICOLON, .expected_literal = ";" },
-        .{ .expected_type = .RBRACE, .expected_literal = "}" },
-        .{ .expected_type = .INT, .expected_literal = "10" },
-        .{ .expected_type = .EQ, .expected_literal = "==" },
-        .{ .expected_type = .INT, .expected_literal = "10" },
-        .{ .expected_type = .SEMICOLON, .expected_literal = ";" },
-        .{ .expected_type = .INT, .expected_literal = "10" },
-        .{ .expected_type = .NOT_EQ, .expected_literal = "!=" },
-        .{ .expected_type = .INT, .expected_literal = "9" },
-        .{ .expected_type = .SEMICOLON, .expected_literal = ";" },
+        .{ .expected_type = .@"if", .expected_literal = "if" },
+        .{ .expected_type = .lparen, .expected_literal = "(" },
+        .{ .expected_type = .int, .expected_literal = "5" },
+        .{ .expected_type = .lt, .expected_literal = "<" },
+        .{ .expected_type = .int, .expected_literal = "10" },
+        .{ .expected_type = .rparen, .expected_literal = ")" },
+        .{ .expected_type = .lbrace, .expected_literal = "{" },
+        .{ .expected_type = .@"return", .expected_literal = "return" },
+        .{ .expected_type = .true, .expected_literal = "true" },
+        .{ .expected_type = .semicolon, .expected_literal = ";" },
+        .{ .expected_type = .rbrace, .expected_literal = "}" },
+        .{ .expected_type = .@"else", .expected_literal = "else" },
+        .{ .expected_type = .lbrace, .expected_literal = "{" },
+        .{ .expected_type = .@"return", .expected_literal = "return" },
+        .{ .expected_type = .false, .expected_literal = "false" },
+        .{ .expected_type = .semicolon, .expected_literal = ";" },
+        .{ .expected_type = .rbrace, .expected_literal = "}" },
+        .{ .expected_type = .int, .expected_literal = "10" },
+        .{ .expected_type = .eq, .expected_literal = "==" },
+        .{ .expected_type = .int, .expected_literal = "10" },
+        .{ .expected_type = .semicolon, .expected_literal = ";" },
+        .{ .expected_type = .int, .expected_literal = "10" },
+        .{ .expected_type = .not_eq, .expected_literal = "!=" },
+        .{ .expected_type = .int, .expected_literal = "9" },
+        .{ .expected_type = .semicolon, .expected_literal = ";" },
         // EOF (파일 끝)
-        .{ .expected_type = .EOF, .expected_literal = "" },
+        .{ .expected_type = .eof, .expected_literal = "" },
     };
 
     var l = Lexer.init(input);
