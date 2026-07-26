@@ -67,20 +67,6 @@ pub const Parser = struct {
         return self.errors.items;
     }
 
-    fn checkParserErrors(self: *const Parser) !void {
-        const errors = self.getErrors();
-
-        if (errors.len == 0) {
-            return;
-        }
-
-        std.debug.print("\nparser has {d} errors:\n", .{errors.len});
-        for (errors) |msg| {
-            std.debug.print("parser error: {s}\n", .{msg});
-        }
-
-        return error.ParserHasErrors;
-    }
 
     fn nextToken(self: *Parser) void {
         self.cur_token = self.peek_token;
@@ -577,7 +563,7 @@ fn parseAndCheck(input: []const u8, allocator: std.mem.Allocator) !ast.Program {
     const program = try p.parseProgram();
     errdefer program.deinit(allocator);
 
-    try p.checkParserErrors();
+    try checkParserErrors(&p);
     return program;
 }
 
@@ -620,8 +606,8 @@ test "testLetStatements" {
     }
 }
 
-fn checkParserErrors(self: *const Parser) !void {
-    const errors = self.getErrors();
+pub fn checkParserErrors(p: *const Parser) !void {
+    const errors = p.getErrors();
 
     if (errors.len == 0) {
         return;

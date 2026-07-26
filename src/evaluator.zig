@@ -1,0 +1,94 @@
+const std = @import("std");
+const ast = @import("./ast.zig");
+const object = @import("./object.zig");
+
+pub fn evalProgram(program: ast.Program) !object.Object {
+    var result = object.NULL;
+    for (program.statements) |stmt| {
+        result = try evalStatement(stmt);
+    }
+    return result;
+}
+
+pub fn evalStatement(stmt: ast.Statement) !object.Object {
+    return switch (stmt) {
+        .expression_statement => |es| try evalExpression(es.expression.*),
+        else => return error.UnsupportedStatement,
+    };
+}
+
+fn evalExpression(expr: ast.Expression) !object.Object {
+    return switch (expr) {
+        .integer_literal => |il| object.Object{ .integer = object.Integer{ .value = il.value } },
+        .boolean_literal => |bl| if (bl.value) object.TRUE else object.FALSE,
+        else => return error.UnsupportedExpression,
+    };
+}
+
+test "testEvalIntegerExpression" {
+    const tests = [_]struct {
+        input: []const u8,
+        expected: i64,
+    }{
+        .{ .input = "5", .expected = 5 },
+        .{ .input = "10", .expected = 10 },
+    };
+
+    for (tests) |tt| {
+        const evaluated = try testEval(tt.input, std.testing.allocator);
+        try testIntegerObject(evaluated, tt.expected);
+    }
+}
+
+test "testEvalBooleanExpression" {
+    const tests = [_]struct {
+        input: []const u8,
+        expected: bool,
+    }{
+        .{ .input = "true", .expected = true },
+        .{ .input = "false", .expected = false },
+    };
+
+    for (tests) |tt| {
+        const evaluated = try testEval(tt.input, std.testing.allocator);
+        try testBooleanObject(evaluated, tt.expected);
+    }
+}
+
+
+fn testEval(input: []const u8, allocator: std.mem.Allocator) !object.Object {
+    const lexer = @import("./lexer.zig");
+    const parser = @import("./parser.zig");
+
+    var l = lexer.Lexer.init(input);
+    var p = parser.Parser.init(&l, allocator);
+    defer p.deinit();
+
+    const program = try p.parseProgram();
+    defer program.deinit(allocator);
+    try parser.checkParserErrors(&p);
+
+    return try evalProgram(program);
+}
+
+fn testIntegerObject(obj: object.Object, expected: i64) !void {
+    const int_obj = switch (obj) {
+        .integer => |i| i,
+        else => {
+            std.debug.print("expected object to be Integer, got {any}\n", .{obj});
+            return error.NotAnIntegerObject;
+        },
+    };
+    try std.testing.expectEqual(expected, int_obj.value);
+}
+
+fn testBooleanObject(obj: object.Object, expected: bool) !void {
+    const bool_obj = switch (obj) {
+        .boolean => |b| b,
+        else => {
+            std.debug.print("expected object to be Boolean, got {any}\n", .{obj});
+            return error.NotAnBooleanObject;
+        },
+    };
+    try std.testing.expectEqual(expected, bool_obj.value);
+}

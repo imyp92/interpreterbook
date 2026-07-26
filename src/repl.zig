@@ -2,6 +2,7 @@ const std = @import("std");
 const token = @import("./token.zig");
 const Lexer = @import("./lexer.zig").Lexer;
 const Parser = @import("./parser.zig").Parser;
+const evaluator = @import("./evaluator.zig");
 
 pub fn start(reader: anytype, writer: anytype, allocator: std.mem.Allocator) !void {
     while (true) {
@@ -44,8 +45,9 @@ pub fn start(reader: anytype, writer: anytype, allocator: std.mem.Allocator) !vo
             try printParserErrors(writer, errors);
             continue;
         }
+        const evaluated = try evaluator.evalProgram(program);
 
-        try writer.print("{f}\n", .{program});
+        try writer.print("{f}\n", .{evaluated});
         try writer.flush();
     }
 }
