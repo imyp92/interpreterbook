@@ -21,7 +21,36 @@ fn evalExpression(expr: ast.Expression) !object.Object {
     return switch (expr) {
         .integer_literal => |il| object.Object{ .integer = object.Integer{ .value = il.value } },
         .boolean_literal => |bl| if (bl.value) object.TRUE else object.FALSE,
+        .prefix_expression => |pe| {
+            const right = try evalExpression(pe.right.*);
+            return try evalPrefixExpression(pe.operator, right);
+        },
         else => return error.UnsupportedExpression,
+    };
+}
+
+fn evalPrefixExpression(operator: []const u8, right: object.Object) !object.Object {
+    if (std.mem.eql(u8, operator, "!")) {
+        return evalBangOperatorExpression(right);
+    } else if (std.mem.eql(u8, operator, "-")) {
+        return try evalMinusOperatorExpression(right);
+    } else {
+        return error.UnsupportedOperator;
+    }
+}
+
+fn evalBangOperatorExpression(right: object.Object) object.Object {
+    return switch (right) {
+        .boolean => |b| if (b.value) object.FALSE else object.TRUE,
+        .null => object.TRUE,
+        else => object.FALSE,
+    };
+}
+
+fn evalMinusOperatorExpression(right: object.Object) !object.Object {
+    return switch (right) {
+        .integer => |i| object.Object{ .integer = object.Integer{ .value = -i.value } },
+        else => error.UnsupportedOperator,
     };
 }
 
@@ -32,6 +61,8 @@ test "testEvalIntegerExpression" {
     }{
         .{ .input = "5", .expected = 5 },
         .{ .input = "10", .expected = 10 },
+        .{ .input = "-5", .expected = -5 },
+        .{ .input = "-10", .expected = -10 },
     };
 
     for (tests) |tt| {
@@ -54,7 +85,6 @@ test "testEvalBooleanExpression" {
         try testBooleanObject(evaluated, tt.expected);
     }
 }
-
 
 fn testEval(input: []const u8, allocator: std.mem.Allocator) !object.Object {
     const lexer = @import("./lexer.zig");
@@ -91,4 +121,40 @@ fn testBooleanObject(obj: object.Object, expected: bool) !void {
         },
     };
     try std.testing.expectEqual(expected, bool_obj.value);
+}
+
+test "testEvalBangOperator" {
+    const tests = [_]struct {
+        input: []const u8,
+        expected: bool,
+    }{
+        .{ .input = "!true", .expected = false },
+        .{ .input = "!false", .expected = true },
+        .{ .input = "!5", .expected = false },
+        .{ .input = "!!true", .expected = true },
+        .{ .input = "!!false", .expected = false },
+        .{ .input = "!!5", .expected = true },
+    };
+
+    for (tests) |tt| {
+        const evaluated = try testEval(tt.input, std.testing.allocator);
+        try testBooleanObject(evaluated, tt.expected);
+    }
+}
+
+test "testEvalMinusPrefixOperator" {
+    const tests = [_]struct {
+        input: []const u8,
+        expected: i64,
+    }{
+        .{ .input = "5", .expected = 5 },
+        .{ .input = "10", .expected = 10 },
+        .{ .input = "-5", .expected = -5 },
+        .{ .input = "-10", .expected = -10 },
+    };
+
+    for (tests) |tt| {
+        const evaluated = try testEval(tt.input, std.testing.allocator);
+        try testIntegerObject(evaluated, tt.expected);
+    }
 }
