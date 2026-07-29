@@ -25,6 +25,11 @@ fn evalExpression(expr: ast.Expression) !object.Object {
             const right = try evalExpression(pe.right.*);
             return try evalPrefixExpression(pe.operator, right);
         },
+        .infix_expression => |ie| {
+            const left = try evalExpression(ie.left.*);
+            const right = try evalExpression(ie.right.*);
+            return try evalInfixExpression(ie.operator, left, right);
+        },
         else => return error.UnsupportedExpression,
     };
 }
@@ -34,6 +39,47 @@ fn evalPrefixExpression(operator: []const u8, right: object.Object) !object.Obje
         return evalBangOperatorExpression(right);
     } else if (std.mem.eql(u8, operator, "-")) {
         return try evalMinusOperatorExpression(right);
+    } else {
+        return error.UnsupportedOperator;
+    }
+}
+
+fn evalInfixExpression(operator: []const u8, left: object.Object, right: object.Object) !object.Object {
+    if (left == .integer and right == .integer) {
+        return try evalIntegerInfixExpression(operator, left.integer, right.integer);
+    } else if (left == .boolean and right == .boolean) {
+        if (std.mem.eql(u8, operator, "==")) {
+            return if (left.boolean.value == right.boolean.value) object.TRUE else object.FALSE;
+        } else if (std.mem.eql(u8, operator, "!=")) {
+            return if (left.boolean.value != right.boolean.value) object.TRUE else object.FALSE;
+        } else {
+            return error.UnsupportedOperator;
+        }
+    } else {
+        return error.UnsupportedOperator;
+    }
+}
+
+fn evalIntegerInfixExpression(operator: []const u8, left: object.Integer, right: object.Integer) !object.Object {
+    const left_val = left.value;
+    const right_val = right.value;
+
+    if (std.mem.eql(u8, operator, "+")) {
+        return object.Object{ .integer = object.Integer{ .value = left_val + right_val } };
+    } else if (std.mem.eql(u8, operator, "-")) {
+        return object.Object{ .integer = object.Integer{ .value = left_val - right_val } };
+    } else if (std.mem.eql(u8, operator, "*")) {
+        return object.Object{ .integer = object.Integer{ .value = left_val * right_val } };
+    } else if (std.mem.eql(u8, operator, "/")) {
+        return object.Object{ .integer = object.Integer{ .value = @divTrunc(left_val, right_val) } };
+    } else if (std.mem.eql(u8, operator, "<")) {
+        return if (left_val < right_val) object.TRUE else object.FALSE;
+    } else if (std.mem.eql(u8, operator, ">")) {
+        return if (left_val > right_val) object.TRUE else object.FALSE;
+    } else if (std.mem.eql(u8, operator, "==")) {
+        return if (left_val == right_val) object.TRUE else object.FALSE;
+    } else if (std.mem.eql(u8, operator, "!=")) {
+        return if (left_val != right_val) object.TRUE else object.FALSE;
     } else {
         return error.UnsupportedOperator;
     }
@@ -63,8 +109,17 @@ test "testEvalIntegerExpression" {
         .{ .input = "10", .expected = 10 },
         .{ .input = "-5", .expected = -5 },
         .{ .input = "-10", .expected = -10 },
+        .{ .input = "5 + 5 + 5 + 5 - 10", .expected = 10 },
+        .{ .input = "-50 + 100 + -50", .expected = 0 },
+        .{ .input = "5 * 2 + 10", .expected = 20 },
+        .{ .input = "5 + 2 * 10", .expected = 25 },
+        .{ .input = "20 + 2 * -10", .expected = 0 },
+        .{ .input = "50 / 2 * 2 + 10", .expected = 60 },
+        .{ .input = "2 * (5 + 10)", .expected = 30 },
+        .{ .input = "3 * 3 * 3 + 10", .expected = 37 },
+        .{ .input = "3 * (3 * 3) + 10", .expected = 37 },
+        .{ .input = "(5 + 10 * 2 + 15  / 3) * 2 + -10", .expected = 50 },
     };
-
     for (tests) |tt| {
         const evaluated = try testEval(tt.input, std.testing.allocator);
         try testIntegerObject(evaluated, tt.expected);
@@ -78,6 +133,23 @@ test "testEvalBooleanExpression" {
     }{
         .{ .input = "true", .expected = true },
         .{ .input = "false", .expected = false },
+        .{ .input = "1 < 2", .expected = true },
+        .{ .input = "1 > 2", .expected = false },
+        .{ .input = "1 < 1", .expected = false },
+        .{ .input = "1 > 1", .expected = false },
+        .{ .input = "1 == 1", .expected = true },
+        .{ .input = "1 != 1", .expected = false },
+        .{ .input = "1 == 2", .expected = false },
+        .{ .input = "1 != 2", .expected = true },
+        .{ .input = "true == true", .expected = true },
+        .{ .input = "false == false", .expected = true },
+        .{ .input = "true == false", .expected = false },
+        .{ .input = "true != false", .expected = true },
+        .{ .input = "false != true", .expected = true },
+        .{ .input = "(1 < 2) == true", .expected = true },
+        .{ .input = "(1 < 2) == false", .expected = false },
+        .{ .input = "(1 > 2) == true", .expected = false },
+        .{ .input = "(1 > 2) == false", .expected = true },
     };
 
     for (tests) |tt| {
