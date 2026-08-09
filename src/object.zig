@@ -5,6 +5,7 @@ pub const ObjectType = enum {
     boolean,
     return_value,
     null,
+    error_object,
 };
 
 pub const Object = union(ObjectType) {
@@ -12,6 +13,7 @@ pub const Object = union(ObjectType) {
     boolean: Boolean,
     return_value: ReturnValue,
     null: Null,
+    error_object: Error,
 
     pub fn inspect(self: Object, writer: anytype) !void {
         switch (self) {
@@ -21,6 +23,16 @@ pub const Object = union(ObjectType) {
 
     pub fn format(self: Object, writer: anytype) !void {
         try self.inspect(writer);
+    }
+
+    pub fn typeName(self: Object) []const u8 {
+        return switch (self) {
+            .integer => "INTEGER",
+            .null => "NULL",
+            .boolean => "BOOLEAN",
+            .return_value => "RETURN_VALUE",
+            .error_object => "ERROR",
+        };
     }
 };
 
@@ -52,6 +64,14 @@ pub const Null = struct {
     pub fn inspect(self: Null, writer: anytype) !void {
         _ = self;
         try writer.writeAll("null");
+    }
+};
+
+pub const Error = struct {
+    message: []const u8,
+
+    pub fn inspect(self: Error, writer: anytype) !void {
+        try writer.print("ERROR: {s}", .{self.message});
     }
 };
 

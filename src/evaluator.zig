@@ -11,6 +11,8 @@ pub fn evalProgram(program: ast.Program, allocator: std.mem.Allocator) std.mem.A
             const ret_val = result.return_value.value.*;
             allocator.destroy(result.return_value.value);
             return ret_val;
+        } else if (result == .error_object) {
+            return result;
         }
     }
     return result;
@@ -22,12 +24,13 @@ pub fn evalStatement(stmt: ast.Statement, allocator: std.mem.Allocator) std.mem.
         .block_statement => |bs| try evalBlockStatement(bs, allocator),
         .return_statement => |rs| {
             const val = try evalExpression(rs.return_value.*, allocator);
+            if (isError(val)) return val;
 
             const val_ptr = try allocator.create(object.Object);
             val_ptr.* = val;
             return object.Object{ .return_value = object.ReturnValue{ .value = val_ptr } };
         },
-        else => object.NULL,
+        else => return try newError(allocator, "unsupported statement: {s}", .{@tagName(stmt)}),
     };
 }
 
@@ -37,31 +40,37 @@ fn evalExpression(expr: ast.Expression, allocator: std.mem.Allocator) std.mem.Al
         .boolean_literal => |bl| if (bl.value) object.TRUE else object.FALSE,
         .prefix_expression => |pe| {
             const right = try evalExpression(pe.right.*, allocator);
-            return try evalPrefixExpression(pe.operator, right);
+            if (isError(right)) return right;
+            return try evalPrefixExpression(pe.operator, right, allocator);
         },
         .infix_expression => |ie| {
             const left = try evalExpression(ie.left.*, allocator);
+            if (isError(left)) return left;
             const right = try evalExpression(ie.right.*, allocator);
-            return try evalInfixExpression(ie.operator, left, right);
+            if (isError(right)) return right;
+            return try evalInfixExpression(ie.operator, left, right, allocator);
         },
         .if_expression => |ie| evalIfExpression(ie, allocator),
-        else => object.NULL,
+        else => return try newError(allocator, "unsupported expression: {s}", .{@tagName(expr)}),
     };
 }
 
-fn evalPrefixExpression(operator: []const u8, right: object.Object) std.mem.Allocator.Error!object.Object {
+fn evalPrefixExpression(operator: []const u8, right: object.Object, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
     if (std.mem.eql(u8, operator, "!")) {
         return evalBangOperatorExpression(right);
     } else if (std.mem.eql(u8, operator, "-")) {
-        return try evalMinusOperatorExpression(right);
+        return try evalMinusOperatorExpression(right, allocator);
     } else {
-        return object.NULL;
+        return try newError(allocator, "unknown operator: {s}{s}", .{ operator, right.typeName() });
     }
 }
 
-fn evalInfixExpression(operator: []const u8, left: object.Object, right: object.Object) !object.Object {
+fn evalInfixExpression(operator: []const u8, left: object.Object, right: object.Object, allocator: std.mem.Allocator) !object.Object {
+    if (std.meta.activeTag(left) != std.meta.activeTag(right)) {
+        return try newError(allocator, "type mismatch: {s} {s} {s}", .{ left.typeName(), operator, right.typeName() });
+    }
     if (left == .integer and right == .integer) {
-        return try evalIntegerInfixExpression(operator, left.integer, right.integer);
+        return try evalIntegerInfixExpression(operator, left.integer, right.integer, allocator);
     } else if (left == .boolean and right == .boolean) {
         if (std.mem.eql(u8, operator, "==")) {
             return if (left.boolean.value == right.boolean.value) object.TRUE else object.FALSE;
@@ -69,10 +78,10 @@ fn evalInfixExpression(operator: []const u8, left: object.Object, right: object.
             return if (left.boolean.value != right.boolean.value) object.TRUE else object.FALSE;
         }
     }
-    return object.NULL;
+    return try newError(allocator, "unknown operator: {s} {s} {s}", .{ left.typeName(), operator, right.typeName() });
 }
 
-fn evalIntegerInfixExpression(operator: []const u8, left: object.Integer, right: object.Integer) !object.Object {
+fn evalIntegerInfixExpression(operator: []const u8, left: object.Integer, right: object.Integer, allocator: std.mem.Allocator) !object.Object {
     const left_val = left.value;
     const right_val = right.value;
 
@@ -93,7 +102,7 @@ fn evalIntegerInfixExpression(operator: []const u8, left: object.Integer, right:
     } else if (std.mem.eql(u8, operator, "!=")) {
         return if (left_val != right_val) object.TRUE else object.FALSE;
     } else {
-        return object.NULL;
+        return try newError(allocator, "unknown operator: INTEGER {s} INTEGER", .{operator});
     }
 }
 
@@ -105,15 +114,16 @@ fn evalBangOperatorExpression(right: object.Object) object.Object {
     };
 }
 
-fn evalMinusOperatorExpression(right: object.Object) std.mem.Allocator.Error!object.Object {
+fn evalMinusOperatorExpression(right: object.Object, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
     if (right != .integer) {
-        return object.NULL;
+        return try newError(allocator, "unknown operator: -{s}", .{right.typeName()});
     }
     return object.Object{ .integer = .{ .value = -right.integer.value } };
 }
 
 fn evalIfExpression(ie: ast.IfExpression, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
     const condition = try evalExpression(ie.condition.*, allocator);
+    if (isError(condition)) return condition;
 
     if (isTruthy(condition)) {
         return try evalBlockStatement(ie.consequence.*, allocator);
@@ -137,11 +147,20 @@ fn evalBlockStatement(block: ast.BlockStatement, allocator: std.mem.Allocator) s
     for (block.statements) |stmt| {
         result = try evalStatement(stmt, allocator);
 
-        if (result == .return_value) {
+        if (result == .return_value or result == .error_object) {
             return result;
         }
     }
     return result;
+}
+
+fn isError(obj: object.Object) bool {
+    return obj == .error_object;
+}
+
+fn newError(allocator: std.mem.Allocator, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!object.Object {
+    const msg = try std.fmt.allocPrint(allocator, fmt, args);
+    return object.Object{ .error_object = object.Error{ .message = msg } };
 }
 
 test "testEvalIntegerExpression" {
@@ -287,6 +306,54 @@ test "testEvalReturnStatements" {
     }
 }
 
+test "testErrorHandling" {
+    const tests = [_]struct {
+        input: []const u8,
+        expected_message: []const u8,
+    }{
+        .{
+            .input = "5 + true;",
+            .expected_message = "type mismatch: INTEGER + BOOLEAN",
+        },
+        .{
+            .input = "5 + true; 5;",
+            .expected_message = "type mismatch: INTEGER + BOOLEAN",
+        },
+        .{
+            .input = "-true",
+            .expected_message = "unknown operator: -BOOLEAN",
+        },
+        .{
+            .input = "true + false;",
+            .expected_message = "unknown operator: BOOLEAN + BOOLEAN",
+        },
+        .{
+            .input = "5; true + false; 5",
+            .expected_message = "unknown operator: BOOLEAN + BOOLEAN",
+        },
+        .{
+            .input = "if (10 > 1) { true + false; }",
+            .expected_message = "unknown operator: BOOLEAN + BOOLEAN",
+        },
+        .{
+            .input =
+            \\if (10 > 1) {
+            \\  if (10 > 1) {
+            \\    return true + false;
+            \\  }
+            \\  return 1;
+            \\}
+            ,
+            .expected_message = "unknown operator: BOOLEAN + BOOLEAN",
+        },
+    };
+
+    for (tests) |tt| {
+        const evaluated = try testEval(tt.input, std.testing.allocator);
+        try testErrorObject(evaluated, tt.expected_message);
+    }
+}
+
 fn testEval(input: []const u8, allocator: std.mem.Allocator) !object.Object {
     const lexer = @import("./lexer.zig");
     const parser = @import("./parser.zig");
@@ -332,4 +399,16 @@ fn testNullObject(obj: object.Object) !void {
             return error.NotANullObject;
         },
     }
+}
+
+fn testErrorObject(obj: object.Object, expected: []const u8) !void {
+    const err_obj = switch (obj) {
+        .error_object => |e| e,
+        else => {
+            std.debug.print("expected object to be Error, got {any}\n", .{obj});
+            return error.NotAnErrorObject;
+        },
+    };
+    defer std.testing.allocator.free(err_obj.message);
+    try std.testing.expectEqualStrings(expected, err_obj.message);
 }
