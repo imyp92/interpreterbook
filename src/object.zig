@@ -3,12 +3,14 @@ const std = @import("std");
 pub const ObjectType = enum {
     integer,
     boolean,
+    return_value,
     null,
 };
 
 pub const Object = union(ObjectType) {
     integer: Integer,
     boolean: Boolean,
+    return_value: ReturnValue,
     null: Null,
 
     pub fn inspect(self: Object, writer: anytype) !void {
@@ -35,6 +37,14 @@ pub const Boolean = struct {
 
     pub fn inspect(self: Boolean, writer: anytype) !void {
         try writer.writeAll(if (self.value) "true" else "false");
+    }
+};
+
+pub const ReturnValue = struct {
+    value: *const Object,
+
+    pub fn inspect(self: ReturnValue, writer: anytype) !void {
+        try self.value.inspect(writer);
     }
 };
 
