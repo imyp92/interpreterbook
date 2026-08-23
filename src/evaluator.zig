@@ -2,10 +2,10 @@ const std = @import("std");
 const ast = @import("./ast.zig");
 const object = @import("./object.zig");
 
-pub fn evalProgram(program: ast.Program, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
+pub fn evalProgram(program: ast.Program, env: *object.Environment, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
     var result = object.NULL;
     for (program.statements) |stmt| {
-        result = try evalStatement(stmt, allocator);
+        result = try evalStatement(stmt, env, allocator);
 
         if (result == .return_value) {
             const ret_val = result.return_value.value.*;
@@ -18,41 +18,55 @@ pub fn evalProgram(program: ast.Program, allocator: std.mem.Allocator) std.mem.A
     return result;
 }
 
-pub fn evalStatement(stmt: ast.Statement, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
+pub fn evalStatement(stmt: ast.Statement, env: *object.Environment, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
     return switch (stmt) {
-        .expression_statement => |es| try evalExpression(es.expression.*, allocator),
-        .block_statement => |bs| try evalBlockStatement(bs, allocator),
+        .expression_statement => |es| try evalExpression(es.expression.*, env, allocator),
+        .block_statement => |bs| try evalBlockStatement(bs, env, allocator),
         .return_statement => |rs| {
-            const val = try evalExpression(rs.return_value.*, allocator);
+            const val = try evalExpression(rs.return_value.*, env, allocator);
             if (isError(val)) return val;
 
             const val_ptr = try allocator.create(object.Object);
             val_ptr.* = val;
             return object.Object{ .return_value = object.ReturnValue{ .value = val_ptr } };
         },
-        else => return try newError(allocator, "unsupported statement: {s}", .{@tagName(stmt)}),
+        .let_statement => |ls| {
+            const val = try evalExpression(ls.value.*, env, allocator);
+            if (isError(val)) return val;
+
+            _ = env.set(ls.name.value, val) catch return std.mem.Allocator.Error.OutOfMemory;
+            return object.NULL;
+        },
     };
 }
 
-fn evalExpression(expr: ast.Expression, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
+fn evalExpression(expr: ast.Expression, env: *object.Environment, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
     return switch (expr) {
         .integer_literal => |il| object.Object{ .integer = object.Integer{ .value = il.value } },
         .boolean_literal => |bl| if (bl.value) object.TRUE else object.FALSE,
+        .identifier => |ident| evalIdentifier(ident, env, allocator),
         .prefix_expression => |pe| {
-            const right = try evalExpression(pe.right.*, allocator);
+            const right = try evalExpression(pe.right.*, env, allocator);
             if (isError(right)) return right;
             return try evalPrefixExpression(pe.operator, right, allocator);
         },
         .infix_expression => |ie| {
-            const left = try evalExpression(ie.left.*, allocator);
+            const left = try evalExpression(ie.left.*, env, allocator);
             if (isError(left)) return left;
-            const right = try evalExpression(ie.right.*, allocator);
+            const right = try evalExpression(ie.right.*, env, allocator);
             if (isError(right)) return right;
             return try evalInfixExpression(ie.operator, left, right, allocator);
         },
-        .if_expression => |ie| evalIfExpression(ie, allocator),
+        .if_expression => |ie| evalIfExpression(ie, env, allocator),
         else => return try newError(allocator, "unsupported expression: {s}", .{@tagName(expr)}),
     };
+}
+
+fn evalIdentifier(ident: ast.Identifier, env: *object.Environment, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
+    if (env.get(ident.value)) |val| {
+        return val;
+    }
+    return try newError(allocator, "identifier not found: {s}", .{ident.value});
 }
 
 fn evalPrefixExpression(operator: []const u8, right: object.Object, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
@@ -121,14 +135,14 @@ fn evalMinusOperatorExpression(right: object.Object, allocator: std.mem.Allocato
     return object.Object{ .integer = .{ .value = -right.integer.value } };
 }
 
-fn evalIfExpression(ie: ast.IfExpression, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
-    const condition = try evalExpression(ie.condition.*, allocator);
+fn evalIfExpression(ie: ast.IfExpression, env: *object.Environment, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
+    const condition = try evalExpression(ie.condition.*, env, allocator);
     if (isError(condition)) return condition;
 
     if (isTruthy(condition)) {
-        return try evalBlockStatement(ie.consequence.*, allocator);
+        return try evalBlockStatement(ie.consequence.*, env, allocator);
     } else if (ie.alternative) |alt| {
-        return try evalBlockStatement(alt.*, allocator);
+        return try evalBlockStatement(alt.*, env, allocator);
     } else {
         return object.NULL;
     }
@@ -142,10 +156,10 @@ fn isTruthy(obj: object.Object) bool {
     };
 }
 
-fn evalBlockStatement(block: ast.BlockStatement, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
+fn evalBlockStatement(block: ast.BlockStatement, env: *object.Environment, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
     var result = object.NULL;
     for (block.statements) |stmt| {
-        result = try evalStatement(stmt, allocator);
+        result = try evalStatement(stmt, env, allocator);
 
         if (result == .return_value or result == .error_object) {
             return result;
@@ -346,11 +360,32 @@ test "testErrorHandling" {
             ,
             .expected_message = "unknown operator: BOOLEAN + BOOLEAN",
         },
+        .{
+            .input = "foobar",
+            .expected_message = "identifier not found: foobar",
+        },
     };
 
     for (tests) |tt| {
         const evaluated = try testEval(tt.input, std.testing.allocator);
         try testErrorObject(evaluated, tt.expected_message);
+    }
+}
+
+test "testLetStatements" {
+    const tests = [_]struct {
+        input: []const u8,
+        expected: i64,
+    }{
+        .{ .input = "let a = 5; a;", .expected = 5 },
+        .{ .input = "let a = 5 * 5; a;", .expected = 25 },
+        .{ .input = "let a = 5; let b = a; b;", .expected = 5 },
+        .{ .input = "let a = 5; let b = a; let c = a + b + 5; c;", .expected = 15 },
+    };
+
+    for (tests) |tt| {
+        const evaluated = try testEval(tt.input, std.testing.allocator);
+        try testIntegerObject(evaluated, tt.expected);
     }
 }
 
@@ -366,7 +401,10 @@ fn testEval(input: []const u8, allocator: std.mem.Allocator) !object.Object {
     defer program.deinit(allocator);
     try parser.checkParserErrors(&p);
 
-    return try evalProgram(program, allocator);
+    var env = object.Environment.init(allocator);
+    defer env.deinit();
+
+    return try evalProgram(program, &env, allocator);
 }
 
 fn testIntegerObject(obj: object.Object, expected: i64) !void {

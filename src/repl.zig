@@ -3,8 +3,12 @@ const token = @import("./token.zig");
 const Lexer = @import("./lexer.zig").Lexer;
 const Parser = @import("./parser.zig").Parser;
 const evaluator = @import("./evaluator.zig");
+const object = @import("./object.zig");
 
 pub fn start(reader: anytype, writer: anytype, allocator: std.mem.Allocator) !void {
+    var env = object.Environment.init(allocator);
+    defer env.deinit();
+
     while (true) {
         try writer.print(">> ", .{});
         try writer.flush();
@@ -45,10 +49,12 @@ pub fn start(reader: anytype, writer: anytype, allocator: std.mem.Allocator) !vo
             try printParserErrors(writer, errors);
             continue;
         }
-        const evaluated = try evaluator.evalProgram(program);
+        const evaluated = try evaluator.evalProgram(program, &env, arena_allocator);
 
-        try writer.print("{f}\n", .{evaluated});
-        try writer.flush();
+        if (evaluated != object.NULL) {
+            try writer.print("{f}\n", .{evaluated});
+            try writer.flush();
+        }
     }
 }
 

@@ -1,5 +1,36 @@
 const std = @import("std");
 
+pub const Environment = struct {
+    store: std.StringHashMap(Object),
+    allocator: std.mem.Allocator,
+    outer: ?*Environment = null,
+
+    pub fn init(allocator: std.mem.Allocator) Environment {
+        return Environment{
+            .store = std.StringHashMap(Object).init(allocator),
+            .allocator = allocator,
+            .outer = null,
+        };
+    }
+
+    pub fn deinit(self: *Environment) void {
+        self.store.deinit();
+    }
+
+    pub fn get(self: *Environment, name: []const u8) ?Object {
+        const obj = self.store.get(name);
+        if (obj == null and self.outer != null) {
+            return self.outer.?.get(name);
+        }
+        return obj;
+    }
+
+    pub fn set(self: *Environment, name: []const u8, val: Object) !Object {
+        try self.store.put(name, val);
+        return val;
+    }
+};
+
 pub const ObjectType = enum {
     integer,
     boolean,
