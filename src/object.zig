@@ -14,6 +14,10 @@ pub const Environment = struct {
     }
 
     pub fn deinit(self: *Environment) void {
+        var it = self.store.keyIterator();
+        while (it.next()) |k| {
+            self.allocator.free(k.*);
+        }
         self.store.deinit();
     }
 
@@ -26,7 +30,13 @@ pub const Environment = struct {
     }
 
     pub fn set(self: *Environment, name: []const u8, val: Object) !Object {
-        try self.store.put(name, val);
+        if (self.store.getEntry(name)) |entry| {
+            entry.value_ptr.* = val;
+        } else {
+            const key = try self.allocator.dupe(u8, name);
+            errdefer self.allocator.free(key);
+            try self.store.put(key, val);
+        }
         return val;
     }
 };
@@ -46,14 +56,14 @@ pub const Object = union(ObjectType) {
     null: Null,
     error_object: Error,
 
-    pub fn inspect(self: Object, writer: anytype) !void {
+    pub fn format(self: Object, writer: anytype) !void {
         switch (self) {
-            inline else => |o| try o.inspect(writer),
+            inline else => |o| try o.format(writer),
         }
     }
 
-    pub fn format(self: Object, writer: anytype) !void {
-        try self.inspect(writer);
+    pub fn inspect(self: Object, writer: anytype) !void {
+        try self.format(writer);
     }
 
     pub fn typeName(self: Object) []const u8 {
@@ -70,7 +80,7 @@ pub const Object = union(ObjectType) {
 pub const Integer = struct {
     value: i64,
 
-    pub fn inspect(self: Integer, writer: anytype) !void {
+    pub fn format(self: Integer, writer: anytype) !void {
         try writer.print("{d}", .{self.value});
     }
 };
@@ -78,7 +88,7 @@ pub const Integer = struct {
 pub const Boolean = struct {
     value: bool,
 
-    pub fn inspect(self: Boolean, writer: anytype) !void {
+    pub fn format(self: Boolean, writer: anytype) !void {
         try writer.writeAll(if (self.value) "true" else "false");
     }
 };
@@ -86,13 +96,13 @@ pub const Boolean = struct {
 pub const ReturnValue = struct {
     value: *const Object,
 
-    pub fn inspect(self: ReturnValue, writer: anytype) !void {
-        try self.value.inspect(writer);
+    pub fn format(self: ReturnValue, writer: anytype) !void {
+        try writer.print("{f}", .{self.value});
     }
 };
 
 pub const Null = struct {
-    pub fn inspect(self: Null, writer: anytype) !void {
+    pub fn format(self: Null, writer: anytype) !void {
         _ = self;
         try writer.writeAll("null");
     }
@@ -101,7 +111,7 @@ pub const Null = struct {
 pub const Error = struct {
     message: []const u8,
 
-    pub fn inspect(self: Error, writer: anytype) !void {
+    pub fn format(self: Error, writer: anytype) !void {
         try writer.print("ERROR: {s}", .{self.message});
     }
 };

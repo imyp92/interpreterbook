@@ -51,7 +51,7 @@ pub fn start(reader: anytype, writer: anytype, allocator: std.mem.Allocator) !vo
         }
         const evaluated = try evaluator.evalProgram(program, &env, arena_allocator);
 
-        if (evaluated != object.NULL) {
+        if (evaluated != .null) {
             try writer.print("{f}\n", .{evaluated});
             try writer.flush();
         }
