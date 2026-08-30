@@ -58,8 +58,68 @@ fn evalExpression(expr: ast.Expression, env: *object.Environment, allocator: std
             return try evalInfixExpression(ie.operator, left, right, allocator);
         },
         .if_expression => |ie| evalIfExpression(ie, env, allocator),
-        else => return try newError(allocator, "unsupported expression: {s}", .{@tagName(expr)}),
+        .function_literal => |fl| object.Object{
+            .function = object.Function{
+                .parameters = fl.parameters,
+                .body = fl.body,
+                .env = env,
+            },
+        },
+        .call_expression => |ce| {
+            const function = try evalExpression(ce.function.*, env, allocator);
+            if (isError(function)) return function;
+            const args = try evalExpressions(ce.arguments, env, allocator);
+            if (args.len == 1 and isError(args[0])) return args[0];
+
+            return try applyFunction(function, args, allocator);
+        },
     };
+}
+
+fn evalExpressions(exps: []const ast.Expression, env: *object.Environment, allocator: std.mem.Allocator) ![]object.Object {
+    var list = try allocator.alloc(object.Object, exps.len);
+    for (exps, 0..) |exp, i| {
+        const evaluated = try evalExpression(exp, env, allocator);
+        if (isError(evaluated)) {
+            var err_slice = try allocator.alloc(object.Object, 1);
+            err_slice[0] = evaluated;
+            return err_slice;
+        }
+        list[i] = evaluated;
+    }
+    return list;
+}
+
+fn applyFunction(fn_obj: object.Object, args: []const object.Object, allocator: std.mem.Allocator) !object.Object {
+    const function = switch (fn_obj) {
+        .function => |f| f,
+        else => return try newError(allocator, "not a function: {s}", .{fn_obj.typeName()}),
+    };
+
+    const extendedEnv = try extendFunctionEnv(function, args, allocator);
+    const evaluated = try evalBlockStatement(function.body.*, extendedEnv, allocator);
+    return unwrapReturnValue(evaluated, allocator);
+}
+
+fn extendFunctionEnv(function: object.Function, args: []const object.Object, allocator: std.mem.Allocator) !*object.Environment {
+    const env = try object.Environment.newEnclosedEnvironment(function.env, allocator);
+
+    for (function.parameters, 0..) |param, i| {
+        if (i < args.len) {
+            _ = try env.set(param.value, args[i]);
+        }
+    }
+
+    return env;
+}
+
+fn unwrapReturnValue(obj: object.Object, allocator: std.mem.Allocator) object.Object {
+    if (obj == .return_value) {
+        const val = obj.return_value.value.*;
+        allocator.destroy(obj.return_value.value);
+        return val;
+    }
+    return obj;
 }
 
 fn evalIdentifier(ident: ast.Identifier, env: *object.Environment, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
@@ -304,7 +364,7 @@ test "testEvalReturnStatements" {
         .{ .input = "return 10; 9;", .expected = 10 },
         .{ .input = "return 2 * 5; 9;", .expected = 10 },
         .{ .input = "9; return 2 * 5; 9;", .expected = 10 },
-        .{ .input = 
+        .{ .input =
         \\if (10 > 1) {
         \\  if (10 > 1 ) {
         \\    return 10;
@@ -388,6 +448,122 @@ test "testLetStatements" {
         try testIntegerObject(evaluated, tt.expected);
     }
 }
+
+test "testFunctionObject" {
+    const input = "fn(x) { x + 2; };";
+    var ctx = TestContext.init();
+    defer ctx.deinit();
+
+    const evaluated = try ctx.eval(input);
+
+    const fn_obj = switch (evaluated) {
+        .function => |f| f,
+        else => {
+            std.debug.print("expected object to be Function, got {any}\n", .{evaluated});
+            return error.NotAFunctionObject;
+        },
+    };
+
+    try std.testing.expectEqual(@as(usize, 1), fn_obj.parameters.len);
+    try std.testing.expectEqualStrings("x", fn_obj.parameters[0].value);
+
+    const expected_body = "(x + 2)";
+    const body_string = try std.fmt.allocPrint(ctx.arena.allocator(), "{f}", .{fn_obj.body});
+    try std.testing.expectEqualStrings(expected_body, body_string);
+}
+
+test "testFunctionApplication" {
+    const tests = [_]struct {
+        input: []const u8,
+        expected: i64,
+    }{
+        .{
+            .input = "let identity = fn(x) { x; }; identity(5);",
+            .expected = 5,
+        },
+        .{
+            .input = "let identity = fn(x) { return x; }; identity(5);",
+            .expected = 5,
+        },
+        .{
+            .input = "let double = fn(x) { x * 2; }; double(5);",
+            .expected = 10,
+        },
+        .{
+            .input = "let add = fn(x, y) { x + y; }; add(5, 5);",
+            .expected = 10,
+        },
+        .{
+            .input = "let add = fn(x, y) { x + y; }; add(5 + 5, add(5, 5));",
+            .expected = 20,
+        },
+        .{
+            .input = "fn(x) { x; }(5)",
+            .expected = 5,
+        },
+    };
+
+    for (tests) |tt| {
+        var ctx = TestContext.init();
+        defer ctx.deinit();
+
+        const evaluated = try ctx.eval(tt.input);
+
+        try testIntegerObject(evaluated, tt.expected);
+    }
+}
+
+test "testClosures" {
+    var ctx = TestContext.init();
+    defer ctx.deinit();
+
+    const input =
+        \\let newAdder = fn(x) {
+        \\  fn(y) {x + y};
+        \\};
+        \\
+        \\let addTwo = newAdder(2);
+        \\addTwo(2);
+    ;
+
+    const evaluated = try ctx.eval(input);
+
+    try testIntegerObject(evaluated, 4);
+}
+
+const TestContext = struct {
+    arena: std.heap.ArenaAllocator,
+    env: ?object.Environment = null,
+
+    pub fn init() TestContext {
+        return .{
+            .arena = std.heap.ArenaAllocator.init(std.testing.allocator),
+            .env = null,
+        };
+    }
+
+    pub fn deinit(self: *TestContext) void {
+        self.arena.deinit();
+    }
+
+    pub fn eval(self: *TestContext, input: []const u8) !object.Object {
+        const allocator = self.arena.allocator();
+        if (self.env == null) {
+            self.env = object.Environment.init(allocator);
+        }
+        const lexer = @import("./lexer.zig");
+        const parser = @import("./parser.zig");
+
+        var l = lexer.Lexer.init(input);
+        var p = parser.Parser.init(&l, allocator);
+        defer p.deinit();
+
+        const program = try p.parseProgram();
+        try parser.checkParserErrors(&p);
+
+        return try evalProgram(program, &self.env.?, allocator);
+    }
+};
 
 fn testEval(input: []const u8, allocator: std.mem.Allocator) !object.Object {
     const lexer = @import("./lexer.zig");

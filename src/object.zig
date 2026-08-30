@@ -1,4 +1,5 @@
 const std = @import("std");
+const ast = @import("./ast.zig");
 
 pub const Environment = struct {
     store: std.StringHashMap(Object),
@@ -39,6 +40,13 @@ pub const Environment = struct {
         }
         return val;
     }
+
+    pub fn newEnclosedEnvironment(outer: *Environment, allocator: std.mem.Allocator) !*Environment {
+        var env = try allocator.create(Environment);
+        env.* = Environment.init(allocator);
+        env.outer = outer;
+        return env;
+    }
 };
 
 pub const ObjectType = enum {
@@ -46,6 +54,7 @@ pub const ObjectType = enum {
     boolean,
     return_value,
     null,
+    function,
     error_object,
 };
 
@@ -54,6 +63,7 @@ pub const Object = union(ObjectType) {
     boolean: Boolean,
     return_value: ReturnValue,
     null: Null,
+    function: Function,
     error_object: Error,
 
     pub fn format(self: Object, writer: anytype) !void {
@@ -72,6 +82,7 @@ pub const Object = union(ObjectType) {
             .null => "NULL",
             .boolean => "BOOLEAN",
             .return_value => "RETURN_VALUE",
+            .function => "FUNCTION",
             .error_object => "ERROR",
         };
     }
@@ -105,6 +116,23 @@ pub const Null = struct {
     pub fn format(self: Null, writer: anytype) !void {
         _ = self;
         try writer.writeAll("null");
+    }
+};
+
+pub const Function = struct {
+    parameters: []const ast.Identifier,
+    body: *const ast.BlockStatement,
+    env: *Environment,
+
+    pub fn format(self: Function, writer: anytype) !void {
+        try writer.writeAll("fn(");
+        for (self.parameters, 0..) |p, i| {
+            if (i > 0) {
+                try writer.writeAll(", ");
+            }
+            try writer.print("{f}", .{p});
+        }
+        try writer.print(") {{\n{f}\n}}", .{self.body});
     }
 };
 

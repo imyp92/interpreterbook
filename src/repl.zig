@@ -6,6 +6,11 @@ const evaluator = @import("./evaluator.zig");
 const object = @import("./object.zig");
 
 pub fn start(reader: anytype, writer: anytype, allocator: std.mem.Allocator) !void {
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+
+    const arena_allocator = arena.allocator();
+
     var env = object.Environment.init(allocator);
     defer env.deinit();
 
@@ -26,12 +31,9 @@ pub fn start(reader: anytype, writer: anytype, allocator: std.mem.Allocator) !vo
 
         if (clean_line.len == 0) continue;
 
-        var arena = std.heap.ArenaAllocator.init(allocator);
-        defer arena.deinit();
+        const owned_line = try arena_allocator.dupe(u8, clean_line);
 
-        const arena_allocator = arena.allocator();
-
-        var l = Lexer.init(clean_line);
+        var l = Lexer.init(owned_line);
         var p = Parser.init(&l, arena_allocator);
 
         const program = p.parseProgram() catch |err| {
