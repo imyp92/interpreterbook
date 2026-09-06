@@ -52,6 +52,7 @@ pub const Environment = struct {
 pub const ObjectType = enum {
     integer,
     boolean,
+    string,
     return_value,
     null,
     function,
@@ -61,6 +62,7 @@ pub const ObjectType = enum {
 pub const Object = union(ObjectType) {
     integer: Integer,
     boolean: Boolean,
+    string: String,
     return_value: ReturnValue,
     null: Null,
     function: Function,
@@ -79,9 +81,10 @@ pub const Object = union(ObjectType) {
     pub fn typeName(self: Object) []const u8 {
         return switch (self) {
             .integer => "INTEGER",
-            .null => "NULL",
             .boolean => "BOOLEAN",
+            .string => "STRING",
             .return_value => "RETURN_VALUE",
+            .null => "NULL",
             .function => "FUNCTION",
             .error_object => "ERROR",
         };
@@ -101,6 +104,14 @@ pub const Boolean = struct {
 
     pub fn format(self: Boolean, writer: anytype) !void {
         try writer.writeAll(if (self.value) "true" else "false");
+    }
+};
+
+pub const String = struct {
+    value: []const u8,
+
+    pub fn format(self: String, writer: anytype) !void {
+        try writer.print("{s}", .{self.value});
     }
 };
 

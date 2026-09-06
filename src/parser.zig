@@ -67,7 +67,6 @@ pub const Parser = struct {
         return self.errors.items;
     }
 
-
     fn nextToken(self: *Parser) void {
         self.cur_token = self.peek_token;
         self.peek_token = self.l.nextToken();
@@ -202,6 +201,7 @@ pub const Parser = struct {
             .ident => parseIdentifier,
             .int => parseIntegerLiteral,
             .true, .false => parseBoolean,
+            .string => parseString,
             .bang, .minus => parsePrefixExpression,
             .lparen => parseGroupedExpression,
             .@"if" => parseIfExpression,
@@ -292,6 +292,15 @@ pub const Parser = struct {
         expr_ptr.* = ast.Expression{ .boolean_literal = ast.BooleanLiteral{
             .token = self.cur_token,
             .value = self.curTokenIs(.true),
+        } };
+        return expr_ptr;
+    }
+
+    fn parseString(self: *Parser) ParseError!*const ast.Expression {
+        const expr_ptr = self.allocator.create(ast.Expression) catch return error.OutOfMemory;
+        expr_ptr.* = ast.Expression{ .string_literal = ast.StringLiteral{
+            .token = self.cur_token,
+            .value = self.cur_token.literal,
         } };
         return expr_ptr;
     }
@@ -731,6 +740,26 @@ test "testBooleanLiteralExpression" {
     try testBooleanLiteral(exp.expression, true);
 }
 
+test "testStringLiteralExpression" {
+    const input = "\"hello world\";";
+
+    const program = try parseAndCheck(input, std.testing.allocator);
+    defer program.deinit(std.testing.allocator);
+
+    if (program.statements.len != 1) {
+        std.debug.print("program.statements does not contain 1 statements. got {d}\n", .{program.statements.len});
+        return error.StatementsCountMismatch;
+    }
+
+    const stmt = program.statements[0];
+    const exp = switch (stmt) {
+        .expression_statement => |es| es,
+        else => return error.NotAnExpressionStatement,
+    };
+
+    try testStringLiteral(exp.expression, "hello world");
+}
+
 test "testParsingPrefixExpressions" {
     const Value = union(enum) {
         integer: i64,
@@ -1093,6 +1122,18 @@ fn testBooleanLiteral(exp: *const ast.Expression, value: bool) !void {
 
     try std.testing.expectEqual(value, bl.value);
     try std.testing.expectEqualStrings(if (value) "true" else "false", bl.tokenLiteral());
+}
+
+fn testStringLiteral(exp: *const ast.Expression, value: []const u8) !void {
+    const sl = switch (exp.*) {
+        .string_literal => |sl| sl,
+        else => {
+            std.debug.print("expected expression to be ast.StringLiteral, got {any}\n", .{exp.*});
+            return error.NotAStringLiteral;
+        },
+    };
+
+    try std.testing.expectEqualStrings(value, sl.value);
 }
 
 fn testLiteralExpression(exp: *const ast.Expression, expected: anytype) !void {

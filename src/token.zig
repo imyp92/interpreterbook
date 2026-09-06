@@ -7,6 +7,7 @@ pub const TokenType = enum {
     // 식별자 + 리터럴
     ident,
     int,
+    string,
 
     // 연산자
     assign,

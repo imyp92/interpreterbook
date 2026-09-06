@@ -47,6 +47,7 @@ pub const Lexer = struct {
             '{' => token.Token{ .type = .lbrace, .literal = "{" },
             '}' => token.Token{ .type = .rbrace, .literal = "}" },
             0 => token.Token{ .type = .eof, .literal = "" },
+            '"' => token.Token{ .type = .string, .literal = self.readString() },
             else => {
                 if (isLetter(self.ch)) {
                     const literal = self.readIdentifier();
@@ -73,6 +74,17 @@ pub const Lexer = struct {
         while (std.ascii.isWhitespace(self.ch)) {
             self.readChar();
         }
+    }
+
+    fn readString(self: *Lexer) []const u8 {
+        const position = self.position + 1;
+        while (true) {
+            self.readChar();
+            if (self.ch == '"' or self.ch == 0) {
+                break;
+            }
+        }
+        return self.input[position..self.position];
     }
 
     fn readNumber(self: *Lexer) []const u8 {
@@ -129,6 +141,8 @@ test "testNextToken" {
         \\
         \\ 10 == 10;
         \\ 10 != 9;
+        \\ "foobar"
+        \\ "foo bar"
     ;
 
     const tests = [_]struct {
@@ -221,6 +235,8 @@ test "testNextToken" {
         .{ .expected_type = .not_eq, .expected_literal = "!=" },
         .{ .expected_type = .int, .expected_literal = "9" },
         .{ .expected_type = .semicolon, .expected_literal = ";" },
+        .{ .expected_type = .string, .expected_literal = "foobar" },
+        .{ .expected_type = .string, .expected_literal = "foo bar" },
         // EOF (파일 끝)
         .{ .expected_type = .eof, .expected_literal = "" },
     };

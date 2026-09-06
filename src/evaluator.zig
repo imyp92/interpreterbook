@@ -44,6 +44,7 @@ fn evalExpression(expr: ast.Expression, env: *object.Environment, allocator: std
     return switch (expr) {
         .integer_literal => |il| object.Object{ .integer = object.Integer{ .value = il.value } },
         .boolean_literal => |bl| if (bl.value) object.TRUE else object.FALSE,
+        .string_literal => |sl| object.Object{ .string = object.String{ .value = sl.value } },
         .identifier => |ident| evalIdentifier(ident, env, allocator),
         .prefix_expression => |pe| {
             const right = try evalExpression(pe.right.*, env, allocator);
@@ -151,6 +152,8 @@ fn evalInfixExpression(operator: []const u8, left: object.Object, right: object.
         } else if (std.mem.eql(u8, operator, "!=")) {
             return if (left.boolean.value != right.boolean.value) object.TRUE else object.FALSE;
         }
+    } else if (left == .string and right == .string) {
+        return try evalStringInfixExpression(operator, left.string, right.string, allocator);
     }
     return try newError(allocator, "unknown operator: {s} {s} {s}", .{ left.typeName(), operator, right.typeName() });
 }
@@ -178,6 +181,15 @@ fn evalIntegerInfixExpression(operator: []const u8, left: object.Integer, right:
     } else {
         return try newError(allocator, "unknown operator: INTEGER {s} INTEGER", .{operator});
     }
+}
+
+fn evalStringInfixExpression(operator: []const u8, left: object.String, right: object.String, allocator: std.mem.Allocator) !object.Object {
+    if (!std.mem.eql(u8, operator, "+")) {
+        return try newError(allocator, "unknown operator: STRING {s} STRING", .{operator});
+    }
+
+    const concatenated = try std.fmt.allocPrint(allocator, "{s}{s}", .{ left.value, right.value });
+    return object.Object{ .string = object.String{ .value = concatenated } };
 }
 
 fn evalBangOperatorExpression(right: object.Object) object.Object {
@@ -293,6 +305,26 @@ test "testEvalBooleanExpression" {
         const evaluated = try testEval(tt.input, std.testing.allocator);
         try testBooleanObject(evaluated, tt.expected);
     }
+}
+
+test "testStringLiteral" {
+    const input = "\"Hello World!\"";
+
+    var ctx = TestContext.init();
+    defer ctx.deinit();
+
+    const evaluated = try ctx.eval(input);
+    try testStringObject(evaluated, "Hello World!");
+}
+
+test "testStringConcatenation" {
+    const input = "\"Hello\" + \" \" + \"World!\"";
+
+    var ctx = TestContext.init();
+    defer ctx.deinit();
+
+    const evaluated = try ctx.eval(input);
+    try testStringObject(evaluated, "Hello World!");
 }
 
 test "testEvalBangOperator" {
@@ -423,6 +455,10 @@ test "testErrorHandling" {
         .{
             .input = "foobar",
             .expected_message = "identifier not found: foobar",
+        },
+        .{
+            .input = "\"Hello\" - \"World\"",
+            .expected_message = "unknown operator: STRING - STRING",
         },
     };
 
@@ -603,6 +639,17 @@ fn testBooleanObject(obj: object.Object, expected: bool) !void {
         },
     };
     try std.testing.expectEqual(expected, bool_obj.value);
+}
+
+fn testStringObject(obj: object.Object, expected: []const u8) !void {
+    const string_obj = switch (obj) {
+        .string => |s| s,
+        else => {
+            std.debug.print("expected object to be String, got {any}\n", .{obj});
+            return error.NotAnStringObject;
+        },
+    };
+    try std.testing.expectEqualStrings(expected, string_obj.value);
 }
 
 fn testNullObject(obj: object.Object) !void {

@@ -61,6 +61,7 @@ pub const Expression = union(enum) {
     identifier: Identifier,
     integer_literal: IntegerLiteral,
     boolean_literal: BooleanLiteral,
+    string_literal: StringLiteral,
     prefix_expression: PrefixExpression,
     infix_expression: InfixExpression,
     if_expression: IfExpression,
@@ -72,6 +73,7 @@ pub const Expression = union(enum) {
             .identifier => {},
             .integer_literal => {},
             .boolean_literal => {},
+            .string_literal => {},
             .prefix_expression => |pe| pe.deinit(allocator),
             .infix_expression => |ie| ie.deinit(allocator),
             .if_expression => |ie| ie.deinit(allocator),
@@ -219,6 +221,27 @@ pub const BooleanLiteral = struct {
         writer: anytype,
     ) !void {
         try writer.print("{}", .{self.value});
+    }
+};
+
+pub const StringLiteral = struct {
+    token: token.Token,
+    value: []const u8,
+
+    pub fn deinit(self: StringLiteral, allocator: std.mem.Allocator) void {
+        _ = self;
+        _ = allocator;
+    }
+
+    pub fn tokenLiteral(self: StringLiteral) []const u8 {
+        return self.token.literal;
+    }
+
+    pub fn format(
+        self: StringLiteral,
+        writer: anytype,
+    ) !void {
+        try writer.print("{s}", .{self.value});
     }
 };
 
