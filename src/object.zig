@@ -57,6 +57,7 @@ pub const ObjectType = enum {
     null,
     function,
     error_object,
+    builtin,
 };
 
 pub const Object = union(ObjectType) {
@@ -67,6 +68,7 @@ pub const Object = union(ObjectType) {
     null: Null,
     function: Function,
     error_object: Error,
+    builtin: Builtin,
 
     pub fn format(self: Object, writer: anytype) !void {
         switch (self) {
@@ -87,6 +89,7 @@ pub const Object = union(ObjectType) {
             .null => "NULL",
             .function => "FUNCTION",
             .error_object => "ERROR",
+            .builtin => "BUILTIN",
         };
     }
 };
@@ -152,6 +155,17 @@ pub const Error = struct {
 
     pub fn format(self: Error, writer: anytype) !void {
         try writer.print("ERROR: {s}", .{self.message});
+    }
+};
+
+pub const BuiltinFn = *const fn (allocator: std.mem.Allocator, args: []const Object) std.mem.Allocator.Error!Object;
+
+pub const Builtin = struct {
+    fn_ptr: BuiltinFn,
+
+    pub fn format(self: Builtin, writer: anytype) !void {
+        _ = self;
+        try writer.writeAll("builtin function");
     }
 };
 

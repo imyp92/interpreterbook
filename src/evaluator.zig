@@ -1,6 +1,7 @@
 const std = @import("std");
 const ast = @import("./ast.zig");
 const object = @import("./object.zig");
+const builtins = @import("./builtins.zig");
 
 pub fn evalProgram(program: ast.Program, env: *object.Environment, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
     var result = object.NULL;
@@ -70,6 +71,7 @@ fn evalExpression(expr: ast.Expression, env: *object.Environment, allocator: std
             const function = try evalExpression(ce.function.*, env, allocator);
             if (isError(function)) return function;
             const args = try evalExpressions(ce.arguments, env, allocator);
+            defer allocator.free(args);
             if (args.len == 1 and isError(args[0])) return args[0];
 
             return try applyFunction(function, args, allocator);
@@ -82,6 +84,7 @@ fn evalExpressions(exps: []const ast.Expression, env: *object.Environment, alloc
     for (exps, 0..) |exp, i| {
         const evaluated = try evalExpression(exp, env, allocator);
         if (isError(evaluated)) {
+            allocator.free(list);
             var err_slice = try allocator.alloc(object.Object, 1);
             err_slice[0] = evaluated;
             return err_slice;
@@ -92,14 +95,15 @@ fn evalExpressions(exps: []const ast.Expression, env: *object.Environment, alloc
 }
 
 fn applyFunction(fn_obj: object.Object, args: []const object.Object, allocator: std.mem.Allocator) !object.Object {
-    const function = switch (fn_obj) {
-        .function => |f| f,
+    return switch (fn_obj) {
+        .function => |f| {
+            const extendedEnv = try extendFunctionEnv(f, args, allocator);
+            const evaluated = try evalBlockStatement(f.body.*, extendedEnv, allocator);
+            return unwrapReturnValue(evaluated, allocator);
+        },
+        .builtin => |builtin| try builtin.fn_ptr(allocator, args),
         else => return try newError(allocator, "not a function: {s}", .{fn_obj.typeName()}),
     };
-
-    const extendedEnv = try extendFunctionEnv(function, args, allocator);
-    const evaluated = try evalBlockStatement(function.body.*, extendedEnv, allocator);
-    return unwrapReturnValue(evaluated, allocator);
 }
 
 fn extendFunctionEnv(function: object.Function, args: []const object.Object, allocator: std.mem.Allocator) !*object.Environment {
@@ -126,6 +130,10 @@ fn unwrapReturnValue(obj: object.Object, allocator: std.mem.Allocator) object.Ob
 fn evalIdentifier(ident: ast.Identifier, env: *object.Environment, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
     if (env.get(ident.value)) |val| {
         return val;
+    }
+
+    if (builtins.get(ident.value)) |builtin| {
+        return builtin;
     }
     return try newError(allocator, "identifier not found: {s}", .{ident.value});
 }
@@ -244,7 +252,7 @@ fn isError(obj: object.Object) bool {
     return obj == .error_object;
 }
 
-fn newError(allocator: std.mem.Allocator, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!object.Object {
+pub fn newError(allocator: std.mem.Allocator, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!object.Object {
     const msg = try std.fmt.allocPrint(allocator, fmt, args);
     return object.Object{ .error_object = object.Error{ .message = msg } };
 }
@@ -460,6 +468,14 @@ test "testErrorHandling" {
             .input = "\"Hello\" - \"World\"",
             .expected_message = "unknown operator: STRING - STRING",
         },
+        .{
+            .input = "len(1)",
+            .expected_message = "argument to `len` not supported, got INTEGER",
+        },
+        .{
+            .input = "len(\"one\", \"two\")",
+            .expected_message = "wrong number of arguments. got=2, want=1",
+        },
     };
 
     for (tests) |tt| {
@@ -565,6 +581,30 @@ test "testClosures" {
     const evaluated = try ctx.eval(input);
 
     try testIntegerObject(evaluated, 4);
+}
+
+test "testBuiltinFunctions" {
+    const tests = [_]struct {
+        input: []const u8,
+        expected: i64,
+    }{ .{
+        .input = "len(\"\")",
+        .expected = 0,
+    }, .{
+        .input = "len(\"four\")",
+        .expected = 4,
+    }, .{
+        .input = "len(\"hello world\")",
+        .expected = 11,
+    } };
+
+    for (tests) |tt| {
+        var ctx = TestContext.init();
+        defer ctx.deinit();
+
+        const evaluated = try ctx.eval(tt.input);
+        try testIntegerObject(evaluated, tt.expected);
+    }
 }
 
 const TestContext = struct {
