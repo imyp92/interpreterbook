@@ -30,6 +30,8 @@ pub const TokenType = enum {
     rparen,
     lbrace,
     rbrace,
+    lbracket,
+    rbracket,
 
     // 예약어
     @"fn",

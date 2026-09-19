@@ -11,6 +11,7 @@ const Precedence = enum(u8) {
     product,
     prefix,
     call,
+    index,
 };
 
 pub const Parser = struct {
@@ -202,6 +203,7 @@ pub const Parser = struct {
             .int => parseIntegerLiteral,
             .true, .false => parseBoolean,
             .string => parseString,
+            .lbracket => parseArrayLiteral,
             .bang, .minus => parsePrefixExpression,
             .lparen => parseGroupedExpression,
             .@"if" => parseIfExpression,
@@ -214,6 +216,7 @@ pub const Parser = struct {
         return switch (t) {
             .plus, .minus, .slash, .asterisk, .eq, .not_eq, .lt, .gt => parseInfixExpression,
             .lparen => parseCallExpression,
+            .lbracket => parseIndexExpression,
             else => null,
         };
     }
@@ -243,6 +246,7 @@ pub const Parser = struct {
             .plus, .minus => .sum,
             .asterisk, .slash => .product,
             .lparen => .call,
+            .lbracket => .index,
             else => .lowest,
         };
     }
@@ -305,6 +309,47 @@ pub const Parser = struct {
         return expr_ptr;
     }
 
+    fn parseArrayLiteral(self: *Parser) ParseError!*const ast.Expression {
+        const tok = self.cur_token;
+        const elements = try self.parseExpressionList(.rbracket);
+        errdefer {
+            for (elements) |elm| elm.deinit(self.allocator);
+            self.allocator.free(elements);
+        }
+        const expr_ptr = self.allocator.create(ast.Expression) catch return error.OutOfMemory;
+        expr_ptr.* = ast.Expression{ .array_literal = ast.ArrayLiteral{
+            .token = tok,
+            .elements = elements,
+        } };
+
+        return expr_ptr;
+    }
+
+    fn parseIndexExpression(self: *Parser, left: *const ast.Expression) ParseError!*const ast.Expression {
+        const tok = self.cur_token;
+
+        self.nextToken();
+        const index = try self.parseExpression(.lowest);
+        errdefer {
+            index.deinit(self.allocator);
+            self.allocator.destroy(index);
+        }
+
+        if (!self.expectPeek(.rbracket)) {
+            index.deinit(self.allocator);
+            self.allocator.destroy(index);
+            return error.ParseFailed;
+        }
+
+        const expr_ptr = try self.allocator.create(ast.Expression);
+        expr_ptr.* = ast.Expression{ .index_expression = ast.IndexExpression{
+            .token = tok,
+            .left = left,
+            .index = index,
+        } };
+
+        return expr_ptr;
+    }
     fn parseGroupedExpression(self: *Parser) ParseError!*const ast.Expression {
         self.nextToken();
 
@@ -516,33 +561,37 @@ pub const Parser = struct {
     }
 
     fn parseCallArguments(self: *Parser) ParseError![]const ast.Expression {
-        var args = std.ArrayList(ast.Expression).empty;
+        return self.parseExpressionList(.rparen);
+    }
 
-        if (self.peekTokenIs(.rparen)) {
+    fn parseExpressionList(self: *Parser, end: token.TokenType) ParseError![]const ast.Expression {
+        var list = std.ArrayList(ast.Expression).empty;
+
+        if (self.peekTokenIs(end)) {
             self.nextToken();
             return &[_]ast.Expression{};
         }
 
         self.nextToken();
 
-        const first_arg = try self.parseExpression(.lowest);
-        try args.append(self.allocator, first_arg.*);
-        self.allocator.destroy(first_arg);
+        const first_elm = try self.parseExpression(.lowest);
+        try list.append(self.allocator, first_elm.*);
+        self.allocator.destroy(first_elm);
 
         while (self.peekTokenIs(.comma)) {
             self.nextToken();
             self.nextToken();
 
-            const arg = try self.parseExpression(.lowest);
-            try args.append(self.allocator, arg.*);
-            self.allocator.destroy(arg);
+            const elm = try self.parseExpression(.lowest);
+            try list.append(self.allocator, elm.*);
+            self.allocator.destroy(elm);
         }
 
-        if (!self.expectPeek(.rparen)) {
+        if (!self.expectPeek(end)) {
             return error.ParseFailed;
         }
 
-        return try args.toOwnedSlice(self.allocator);
+        return try list.toOwnedSlice(self.allocator);
     }
 
     fn curTokenIs(self: *Parser, t: token.TokenType) bool {
@@ -758,6 +807,56 @@ test "testStringLiteralExpression" {
     };
 
     try testStringLiteral(exp.expression, "hello world");
+}
+
+test "testParsingArrayLiterals" {
+    const input = "[1, 2 * 2, 3 + 3]";
+
+    const program = try parseAndCheck(input, std.testing.allocator);
+    defer program.deinit(std.testing.allocator);
+
+    if (program.statements.len != 1) {
+        std.debug.print("program.statements does not contain 1 statements. got {d}\n", .{program.statements.len});
+        return error.StatementsCountMismatch;
+    }
+    const stmt = program.statements[0];
+    const exp = switch (stmt) {
+        .expression_statement => |es| es,
+        else => return error.NotAnExpressionStatement,
+    };
+
+    const array = switch (exp.expression.*) {
+        .array_literal => |al| al,
+        else => return error.NotAnArrayLiteral,
+    };
+
+    try std.testing.expectEqual(@as(usize, 3), array.elements.len);
+    try testIntegerLiteral(&array.elements[0], 1);
+    try testInfixExpression(&array.elements[1], 2, "*", 2);
+    try testInfixExpression(&array.elements[2], 3, "+", 3);
+}
+
+test "testParsingIndexExpressions" {
+    const input = "myArray[1 + 1]";
+
+    const program = try parseAndCheck(input, std.testing.allocator);
+    defer program.deinit(std.testing.allocator);
+
+    if (program.statements.len != 1) {
+        std.debug.print("program.statements does not contain 1 statements. got {d}\n", .{program.statements.len});
+        return error.StatementsCountMismatch;
+    }
+    const stmt = program.statements[0];
+    const exp = switch (stmt) {
+        .expression_statement => |es| switch (es.expression.*) {
+            .index_expression => |ie| ie,
+            else => return error.NotAnIndexExpression,
+        },
+        else => return error.NotAnExpressionStatement,
+    };
+
+    try testIdentifier(exp.left, "myArray");
+    try testInfixExpression(exp.index, 1, "+", 1);
 }
 
 test "testParsingPrefixExpressions" {
@@ -1069,6 +1168,8 @@ test "testOperatorPrecedenceParsing" {
         .{ .input = "2 / (5 + 5)", .expected = "(2 / (5 + 5))" },
         .{ .input = "-(5 + 5)", .expected = "(-(5 + 5))" },
         .{ .input = "!(true == true)", .expected = "(!(true == true))" },
+        .{ .input = "a * [1, 2, 3, 4][b * c] * d", .expected = "((a * ([1, 2, 3, 4][(b * c)])) * d)" },
+        .{ .input = "add(a * b[2], b[1], 2 * [1, 2][1])", .expected = "add((a * (b[2])), (b[1]), (2 * ([1, 2][1])))" },
     };
 
     for (tests) |tt| {

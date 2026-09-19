@@ -62,6 +62,8 @@ pub const Expression = union(enum) {
     integer_literal: IntegerLiteral,
     boolean_literal: BooleanLiteral,
     string_literal: StringLiteral,
+    array_literal: ArrayLiteral,
+    index_expression: IndexExpression,
     prefix_expression: PrefixExpression,
     infix_expression: InfixExpression,
     if_expression: IfExpression,
@@ -74,6 +76,8 @@ pub const Expression = union(enum) {
             .integer_literal => {},
             .boolean_literal => {},
             .string_literal => {},
+            .array_literal => |al| al.deinit(allocator),
+            .index_expression => |ie| ie.deinit(allocator),
             .prefix_expression => |pe| pe.deinit(allocator),
             .infix_expression => |ie| ie.deinit(allocator),
             .if_expression => |ie| ie.deinit(allocator),
@@ -242,6 +246,62 @@ pub const StringLiteral = struct {
         writer: anytype,
     ) !void {
         try writer.print("{s}", .{self.value});
+    }
+};
+
+pub const ArrayLiteral = struct {
+    token: token.Token,
+    elements: []const Expression,
+
+    pub fn deinit(self: ArrayLiteral, allocator: std.mem.Allocator) void {
+        for (self.elements) |elm| {
+            elm.deinit(allocator);
+        }
+        allocator.free(self.elements);
+    }
+
+    pub fn tokenLiteral(self: ArrayLiteral) []const u8 {
+        return self.token.literal;
+    }
+
+    pub fn format(
+        self: ArrayLiteral,
+        writer: anytype,
+    ) !void {
+        try writer.writeAll("[");
+        for (self.elements, 0..) |elm, i| {
+            if (i > 0) {
+                try writer.writeAll(", ");
+            }
+            try writer.print("{f}", .{elm});
+        }
+        try writer.writeAll("]");
+    }
+};
+
+pub const IndexExpression = struct {
+    token: token.Token,
+    left: *const Expression,
+    index: *const Expression,
+
+    pub fn deinit(self: IndexExpression, allocator: std.mem.Allocator) void {
+        self.left.deinit(allocator);
+        self.index.deinit(allocator);
+        allocator.destroy(self.left);
+        allocator.destroy(self.index);
+    }
+
+    pub fn tokenLiteral(self: IndexExpression) []const u8 {
+        return self.token.literal;
+    }
+
+    pub fn format(
+        self: IndexExpression,
+        writer: anytype,
+    ) !void {
+        try writer.writeAll("(");
+        try writer.print("{f}[{f}]", .{ self.left, self.index });
+        try writer.writeAll(")");
     }
 };
 

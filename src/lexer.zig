@@ -46,6 +46,8 @@ pub const Lexer = struct {
             ')' => token.Token{ .type = .rparen, .literal = ")" },
             '{' => token.Token{ .type = .lbrace, .literal = "{" },
             '}' => token.Token{ .type = .rbrace, .literal = "}" },
+            '[' => token.Token{ .type = .lbracket, .literal = "[" },
+            ']' => token.Token{ .type = .rbracket, .literal = "]" },
             0 => token.Token{ .type = .eof, .literal = "" },
             '"' => token.Token{ .type = .string, .literal = self.readString() },
             else => {
@@ -139,10 +141,11 @@ test "testNextToken" {
         \\  return false;
         \\}
         \\
-        \\ 10 == 10;
-        \\ 10 != 9;
-        \\ "foobar"
-        \\ "foo bar"
+        \\10 == 10;
+        \\10 != 9;
+        \\"foobar"
+        \\"foo bar"
+        \\[1, 2];
     ;
 
     const tests = [_]struct {
@@ -237,6 +240,12 @@ test "testNextToken" {
         .{ .expected_type = .semicolon, .expected_literal = ";" },
         .{ .expected_type = .string, .expected_literal = "foobar" },
         .{ .expected_type = .string, .expected_literal = "foo bar" },
+        .{ .expected_type = .lbracket, .expected_literal = "[" },
+        .{ .expected_type = .int, .expected_literal = "1" },
+        .{ .expected_type = .comma, .expected_literal = "," },
+        .{ .expected_type = .int, .expected_literal = "2" },
+        .{ .expected_type = .rbracket, .expected_literal = "]" },
+        .{ .expected_type = .semicolon, .expected_literal = ";" },
         // EOF (파일 끝)
         .{ .expected_type = .eof, .expected_literal = "" },
     };

@@ -58,6 +58,7 @@ pub const ObjectType = enum {
     function,
     error_object,
     builtin,
+    array,
 };
 
 pub const Object = union(ObjectType) {
@@ -69,6 +70,7 @@ pub const Object = union(ObjectType) {
     function: Function,
     error_object: Error,
     builtin: Builtin,
+    array: Array,
 
     pub fn format(self: Object, writer: anytype) !void {
         switch (self) {
@@ -90,8 +92,10 @@ pub const Object = union(ObjectType) {
             .function => "FUNCTION",
             .error_object => "ERROR",
             .builtin => "BUILTIN",
+            .array => "ARRAY",
         };
     }
+
 };
 
 pub const Integer = struct {
@@ -100,6 +104,7 @@ pub const Integer = struct {
     pub fn format(self: Integer, writer: anytype) !void {
         try writer.print("{d}", .{self.value});
     }
+
 };
 
 pub const Boolean = struct {
@@ -108,6 +113,7 @@ pub const Boolean = struct {
     pub fn format(self: Boolean, writer: anytype) !void {
         try writer.writeAll(if (self.value) "true" else "false");
     }
+
 };
 
 pub const String = struct {
@@ -116,6 +122,7 @@ pub const String = struct {
     pub fn format(self: String, writer: anytype) !void {
         try writer.print("{s}", .{self.value});
     }
+
 };
 
 pub const ReturnValue = struct {
@@ -169,6 +176,22 @@ pub const Builtin = struct {
     }
 };
 
+pub const Array = struct {
+    elements: []const Object,
+
+    pub fn format(self: Array, writer: anytype) !void {
+        try writer.writeAll("[");
+        for (self.elements, 0..) |elm, i| {
+            if (i > 0) {
+                try writer.writeAll(", ");
+            }
+            try writer.print("{f}", .{elm});
+        }
+        try writer.writeAll("]");
+    }
+};
+
 pub const TRUE = Object{ .boolean = Boolean{ .value = true } };
 pub const FALSE = Object{ .boolean = Boolean{ .value = false } };
 pub const NULL = Object{ .null = Null{} };
+

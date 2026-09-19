@@ -46,6 +46,13 @@ fn evalExpression(expr: ast.Expression, env: *object.Environment, allocator: std
         .integer_literal => |il| object.Object{ .integer = object.Integer{ .value = il.value } },
         .boolean_literal => |bl| if (bl.value) object.TRUE else object.FALSE,
         .string_literal => |sl| object.Object{ .string = object.String{ .value = sl.value } },
+        .array_literal => |al| {
+            const elements = try evalExpressions(al.elements, env, allocator);
+            if (elements.len == 1 and isError(elements[0])) {
+                return elements[0];
+            }
+            return object.Object{ .array = .{ .elements = elements } };
+        },
         .identifier => |ident| evalIdentifier(ident, env, allocator),
         .prefix_expression => |pe| {
             const right = try evalExpression(pe.right.*, env, allocator);
@@ -75,6 +82,14 @@ fn evalExpression(expr: ast.Expression, env: *object.Environment, allocator: std
             if (args.len == 1 and isError(args[0])) return args[0];
 
             return try applyFunction(function, args, allocator);
+        },
+        .index_expression => |ie| {
+            const left = try evalExpression(ie.left.*, env, allocator);
+            if (isError(left)) return left;
+            const index = try evalExpression(ie.index.*, env, allocator);
+            if (isError(index)) return index;
+
+            return try evalIndexExpression(left, index, allocator);
         },
     };
 }
@@ -246,6 +261,23 @@ fn evalBlockStatement(block: ast.BlockStatement, env: *object.Environment, alloc
         }
     }
     return result;
+}
+
+fn evalIndexExpression(left: object.Object, index: object.Object, allocator: std.mem.Allocator) !object.Object {
+    if (left == .array and index == .integer) {
+        return evalArrayIndexExpression(left.array, index.integer);
+    }
+    return try newError(allocator, "index operator not supported|: {s}", .{left.typeName()});
+}
+
+fn evalArrayIndexExpression(array: object.Array, index: object.Integer) object.Object {
+    const idx = index.value;
+    const max: i64 = @intCast(array.elements.len);
+
+    if (idx < 0 or idx >= max) {
+        return object.NULL;
+    }
+    return array.elements[@intCast(idx)];
 }
 
 fn isError(obj: object.Object) bool {
@@ -583,6 +615,37 @@ test "testClosures" {
     try testIntegerObject(evaluated, 4);
 }
 
+test "testArrayIndexExpressions" {
+    const tests = [_]struct {
+        input: []const u8,
+        expected: ?i64,
+    }{
+        .{ .input = "[1, 2, 3][0]", .expected = 1 },
+        .{ .input = "[1, 2, 3][1]", .expected = 2 },
+        .{ .input = "[1, 2, 3][2]", .expected = 3 },
+        .{ .input = "let i = 0; [1][i]", .expected = 1 },
+        .{ .input = "[1, 2, 3][1 + 1]", .expected = 3 },
+        .{ .input = "let myArray = [1, 2, 3]; myArray[2]", .expected = 3 },
+        .{ .input = "let myArray = [1, 2, 3]; myArray[0] + myArray[1] + myArray[2]", .expected = 6 },
+        .{ .input = "let myArray = [1, 2, 3]; let i = myArray[0]; myArray[i]", .expected = 2 },
+        .{ .input = "[1, 2, 3][3]", .expected = null },
+        .{ .input = "[1, 2, 3][-1]", .expected = null },
+    };
+
+    for (tests) |tt| {
+        var ctx = TestContext.init();
+        defer ctx.deinit();
+
+        const evaluated = try ctx.eval(tt.input);
+
+        if (tt.expected) |expected_val| {
+            try testIntegerObject(evaluated, expected_val);
+        } else {
+            try testNullObject(evaluated);
+        }
+    }
+}
+
 test "testBuiltinFunctions" {
     const tests = [_]struct {
         input: []const u8,
@@ -605,6 +668,24 @@ test "testBuiltinFunctions" {
         const evaluated = try ctx.eval(tt.input);
         try testIntegerObject(evaluated, tt.expected);
     }
+}
+
+test "testArrayLiteral" {
+    const input = "[1, 2 * 2, 3 + 3]";
+
+    var ctx = TestContext.init();
+    defer ctx.deinit();
+
+    const evaluated = try ctx.eval(input);
+    const arr = switch (evaluated) {
+        .array => |a| a,
+        else => return error.NotAnArrayObject,
+    };
+
+    try std.testing.expectEqual(@as(usize, 3), arr.elements.len);
+    try testIntegerObject(arr.elements[0], 1);
+    try testIntegerObject(arr.elements[1], 4);
+    try testIntegerObject(arr.elements[2], 6);
 }
 
 const TestContext = struct {
