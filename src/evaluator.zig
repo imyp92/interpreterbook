@@ -293,6 +293,8 @@ fn evalBlockStatement(block: ast.BlockStatement, env: *object.Environment, alloc
 fn evalIndexExpression(left: object.Object, index: object.Object, allocator: std.mem.Allocator) !object.Object {
     if (left == .array and index == .integer) {
         return evalArrayIndexExpression(left.array, index.integer);
+    } else if (left == .hash) {
+        return evalHashIndexExpression(left.hash, index, allocator);
     }
     return try newError(allocator, "index operator not supported|: {s}", .{left.typeName()});
 }
@@ -305,6 +307,15 @@ fn evalArrayIndexExpression(array: object.Array, index: object.Integer) object.O
         return object.NULL;
     }
     return array.elements[@intCast(idx)];
+}
+
+fn evalHashIndexExpression(hash: object.Hash, index: object.Object, allocator: std.mem.Allocator) !object.Object {
+    const key = index.hashKey() orelse {
+        return try newError(allocator, "unusable as hash key: {s}", .{index.typeName()});
+    };
+
+    const pair = hash.pairs.get(key) orelse return object.NULL;
+    return pair.value;
 }
 
 fn isError(obj: object.Object) bool {
@@ -829,6 +840,47 @@ test "testHashLiterals" {
             return error.NoPairForKey;
         };
         try testIntegerObject(pair.value, tt.value);
+    }
+}
+
+test "testHashIndexExpressions" {
+    const tests = [_]struct {
+        input: []const u8,
+        expected: ?i64,
+    }{
+        .{ .input = "{\"foo\": 5}[\"foo\"]", .expected = 5 },
+        .{ .input = "{\"foo\": 5}[\"bar\"]", .expected = null },
+        .{ .input = "let key = \"foo\"; {\"foo\": 5}[key]", .expected = 5 },
+        .{ .input = "{}[\"foo\"]", .expected = null },
+        .{ .input = "{5: 5}[5]", .expected = 5 },
+        .{ .input = "{true: 5}[true]", .expected = 5 },
+        .{ .input = "{false: 5}[false]", .expected = 5 },
+    };
+
+    for (tests) |tt| {
+        var ctx = TestContext.init();
+        defer ctx.deinit();
+
+        const evaluated = try ctx.eval(tt.input);
+        if (tt.expected) |expected_val| {
+            try testIntegerObject(evaluated, expected_val);
+        } else {
+            try testNullObject(evaluated);
+        }
+    }
+}
+
+test "testUnusableHashKeyError" {
+    const input = "{\"name\": \"Monkey\"}[fn(x) { x }];";
+    var ctx = TestContext.init();
+    defer ctx.deinit();
+
+    const evaluated = try ctx.eval(input);
+    if (isError(evaluated)) {
+        try std.testing.expectEqualStrings("unusable as hash key: FUNCTION", evaluated.error_object.message);
+    } else {
+        std.debug.print("expected object to be Error, got {f}\n", .{evaluated});
+        return error.NotAnErrorObject;
     }
 }
 
