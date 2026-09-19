@@ -329,7 +329,7 @@ pub const Parser = struct {
             self.allocator.destroy(right_expr);
         }
 
-        const expr_ptr = self.allocator.create(ast.Expression) catch return error.OutOfMemory;
+        const expr_ptr = try self.allocator.create(ast.Expression);
         expr_ptr.* = ast.Expression{ .prefix_expression = ast.PrefixExpression{
             .token = tok,
             .operator = operator,
@@ -364,7 +364,7 @@ pub const Parser = struct {
             self.allocator.destroy(right_expr);
         }
 
-        const expr_ptr = self.allocator.create(ast.Expression) catch return error.OutOfMemory;
+        const expr_ptr = try self.allocator.create(ast.Expression);
         expr_ptr.* = ast.Expression{ .infix_expression = ast.InfixExpression{
             .token = tok,
             .operator = operator,
@@ -420,7 +420,7 @@ pub const Parser = struct {
             self.allocator.destroy(alt);
         };
 
-        const expr_ptr = self.allocator.create(ast.Expression) catch return error.OutOfMemory;
+        const expr_ptr = try self.allocator.create(ast.Expression);
         expr_ptr.* = ast.Expression{ .if_expression = ast.IfExpression{
             .token = tok,
             .condition = condition,
@@ -451,7 +451,7 @@ pub const Parser = struct {
             self.allocator.destroy(body);
         }
 
-        const expr_ptr = self.allocator.create(ast.Expression) catch return error.OutOfMemory;
+        const expr_ptr = try self.allocator.create(ast.Expression);
         expr_ptr.* = ast.Expression{ .function_literal = ast.FunctionLiteral{
             .token = tok,
             .parameters = parameters,
@@ -505,7 +505,7 @@ pub const Parser = struct {
             self.allocator.free(arguments);
         }
 
-        const expr_ptr = self.allocator.create(ast.Expression) catch return error.OutOfMemory;
+        const expr_ptr = try self.allocator.create(ast.Expression);
         expr_ptr.* = ast.Expression{ .call_expression = ast.CallExpression{
             .token = tok,
             .function = left,
