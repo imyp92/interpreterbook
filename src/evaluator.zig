@@ -670,6 +670,79 @@ test "testBuiltinFunctions" {
     }
 }
 
+test "testFirstAndLastBuiltin" {
+    const tests = [_]struct {
+        input: []const u8,
+        expected: ?i64,
+    }{
+        .{ .input = "first([1, 2, 3])", .expected = 1 },
+        .{ .input = "first([])", .expected = null },
+        .{ .input = "last([1, 2, 3])", .expected = 3 },
+        .{ .input = "last([])", .expected = null },
+    };
+
+    for (tests) |tt| {
+        var ctx = TestContext.init();
+        defer ctx.deinit();
+
+        const evaluated = try ctx.eval(tt.input);
+        if (tt.expected) |expected_val| {
+            try testIntegerObject(evaluated, expected_val);
+        } else {
+            try testNullObject(evaluated);
+        }
+    }
+}
+
+test "testRestBuiltin" {
+    var ctx = TestContext.init();
+    defer ctx.deinit();
+
+    // rest([1, 2, 3]) -> [2, 3]
+    const evaluated = try ctx.eval("rest([1, 2, 3])");
+    const arr = switch (evaluated) {
+        .array => |a| a,
+        else => return error.NotAnArrayObject,
+    };
+    try std.testing.expectEqual(@as(usize, 2), arr.elements.len);
+    try testIntegerObject(arr.elements[0], 2);
+    try testIntegerObject(arr.elements[1], 3);
+
+    // rest([]) -> null
+    const empty_evaluated = try ctx.eval("rest([])");
+    try testNullObject(empty_evaluated);
+}
+
+test "testPushBuiltin" {
+    var ctx = TestContext.init();
+    defer ctx.deinit();
+
+    // push([1, 2], 3) -> [1, 2, 3]
+    const evaluated = try ctx.eval("push([1, 2], 3)");
+    const arr = switch (evaluated) {
+        .array => |a| a,
+        else => return error.NotAnArrayObject,
+    };
+    try std.testing.expectEqual(@as(usize, 3), arr.elements.len);
+    try testIntegerObject(arr.elements[0], 1);
+    try testIntegerObject(arr.elements[1], 2);
+    try testIntegerObject(arr.elements[2], 3);
+
+    // 원본 배열 불변성 검증: a는 여전히 [1]이어야 함
+    const immutability_test =
+        \\let a = [1];
+        \\push(a, 2);
+        \\a;
+    ;
+    const original = try ctx.eval(immutability_test);
+    const orig_arr = switch (original) {
+        .array => |a| a,
+        else => return error.NotAnArrayObject,
+    };
+    try std.testing.expectEqual(@as(usize, 1), orig_arr.elements.len);
+    try testIntegerObject(orig_arr.elements[0], 1);
+}
+
 test "testArrayLiteral" {
     const input = "[1, 2 * 2, 3 + 3]";
 
