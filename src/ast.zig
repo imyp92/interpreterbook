@@ -381,13 +381,11 @@ pub const CallExpression = struct {
         try writer.print("{f}(", .{self.function});
         for (self.arguments, 0..) |arg, i| {
             if (i > 0) {
-                if (i > 0) {
-                    try writer.writeAll(", ");
-                }
-                try writer.print("{f}", .{arg});
+                try writer.writeAll(", ");
             }
-            try writer.writeAll(")");
+            try writer.print("{f}", .{arg});
         }
+        try writer.writeAll(")");
     }
 };
 
