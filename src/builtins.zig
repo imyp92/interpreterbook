@@ -8,6 +8,7 @@ const builtins = std.StaticStringMap(object.Builtin).initComptime(.{
     .{ "last", object.Builtin{ .fn_ptr = builtinLast } },
     .{ "rest", object.Builtin{ .fn_ptr = builtinRest } },
     .{ "push", object.Builtin{ .fn_ptr = builtinPush } },
+    .{ "puts", object.Builtin{ .fn_ptr = builtinPuts } },
 });
 
 pub fn get(name: []const u8) ?object.Object {
@@ -94,3 +95,11 @@ fn builtinPush(allocator: std.mem.Allocator, args: []const object.Object) std.me
     return object.Object{ .array = .{ .elements = new_elements } };
 }
 
+fn builtinPuts(allocator: std.mem.Allocator, args: []const object.Object) std.mem.Allocator.Error!object.Object {
+    _ = allocator;
+    for (args) |arg| {
+        std.debug.print("{f}\n", .{arg});
+    }
+
+    return object.NULL;
+}
