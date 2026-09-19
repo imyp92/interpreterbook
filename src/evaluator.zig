@@ -53,6 +53,7 @@ fn evalExpression(expr: ast.Expression, env: *object.Environment, allocator: std
             }
             return object.Object{ .array = .{ .elements = elements } };
         },
+        .hash_literal => |hl| try evalHashLiteral(hl, env, allocator),
         .identifier => |ident| evalIdentifier(ident, env, allocator),
         .prefix_expression => |pe| {
             const right = try evalExpression(pe.right.*, env, allocator);
@@ -140,6 +141,32 @@ fn unwrapReturnValue(obj: object.Object, allocator: std.mem.Allocator) object.Ob
         return val;
     }
     return obj;
+}
+
+fn evalHashLiteral(hl: ast.HashLiteral, env: *object.Environment, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
+    var pairs = std.AutoHashMap(object.HashKey, object.HashPair).init(allocator);
+    for (hl.pairs) |pair| {
+        const key = try evalExpression(pair.key, env, allocator);
+        if (isError(key)) {
+            pairs.deinit();
+            return key;
+        }
+
+        const hashed = key.hashKey() orelse {
+            pairs.deinit();
+            return try newError(allocator, "unusable as hash key: {s}", .{key.typeName()});
+        };
+
+        const value = try evalExpression(pair.value, env, allocator);
+        if (isError(value)) {
+            pairs.deinit();
+            return value;
+        }
+
+        try pairs.put(hashed, object.HashPair{ .key = key, .value = value });
+    }
+
+    return object.Object{ .hash = .{ .pairs = pairs } };
 }
 
 fn evalIdentifier(ident: ast.Identifier, env: *object.Environment, allocator: std.mem.Allocator) std.mem.Allocator.Error!object.Object {
@@ -759,6 +786,50 @@ test "testArrayLiteral" {
     try testIntegerObject(arr.elements[0], 1);
     try testIntegerObject(arr.elements[1], 4);
     try testIntegerObject(arr.elements[2], 6);
+}
+
+test "testHashLiterals" {
+    const input =
+        \\let two = "two";
+        \\{
+        \\  "one": 10 - 9,
+        \\  two: 1 + 1,
+        \\  "thr" + "ee" : 6 / 2,
+        \\  4: 4,
+        \\  true: 5,
+        \\  false: 6,
+        \\}
+    ;
+    var ctx = TestContext.init();
+    defer ctx.deinit();
+
+    const evaluated = try ctx.eval(input);
+    const result = switch (evaluated) {
+        .hash => |h| h,
+        else => return error.NotAHashObject,
+    };
+
+    const expected = [_]struct {
+        key: object.HashKey,
+        value: i64,
+    }{
+        .{ .key = (object.String{ .value = "one" }).hashKey(), .value = 1 },
+        .{ .key = (object.String{ .value = "two" }).hashKey(), .value = 2 },
+        .{ .key = (object.String{ .value = "three" }).hashKey(), .value = 3 },
+        .{ .key = (object.Integer{ .value = 4 }).hashKey(), .value = 4 },
+        .{ .key = (object.Boolean{ .value = true }).hashKey(), .value = 5 },
+        .{ .key = (object.Boolean{ .value = false }).hashKey(), .value = 6 },
+    };
+
+    try std.testing.expectEqual(expected.len, result.pairs.count());
+
+    for (expected) |tt| {
+        const pair = result.pairs.get(tt.key) orelse {
+            std.debug.print("no pair for given key in pairs\n", .{});
+            return error.NoPairForKey;
+        };
+        try testIntegerObject(pair.value, tt.value);
+    }
 }
 
 const TestContext = struct {

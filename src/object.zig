@@ -59,6 +59,7 @@ pub const ObjectType = enum {
     error_object,
     builtin,
     array,
+    hash,
 };
 
 pub const Object = union(ObjectType) {
@@ -71,6 +72,7 @@ pub const Object = union(ObjectType) {
     error_object: Error,
     builtin: Builtin,
     array: Array,
+    hash: Hash,
 
     pub fn format(self: Object, writer: anytype) !void {
         switch (self) {
@@ -93,9 +95,16 @@ pub const Object = union(ObjectType) {
             .error_object => "ERROR",
             .builtin => "BUILTIN",
             .array => "ARRAY",
+            .hash => "HASH",
         };
     }
 
+    pub fn hashKey(self: Object) ?HashKey {
+        return switch (self) {
+            inline .integer, .boolean, .string => |ibs| ibs.hashKey(),
+            else => null,
+        };
+    }
 };
 
 pub const Integer = struct {
@@ -105,6 +114,12 @@ pub const Integer = struct {
         try writer.print("{d}", .{self.value});
     }
 
+    pub fn hashKey(self: Integer) HashKey {
+        return HashKey{
+            .type = .integer,
+            .value = @bitCast(self.value),
+        };
+    }
 };
 
 pub const Boolean = struct {
@@ -114,6 +129,12 @@ pub const Boolean = struct {
         try writer.writeAll(if (self.value) "true" else "false");
     }
 
+    pub fn hashKey(self: Boolean) HashKey {
+        return HashKey{
+            .type = .boolean,
+            .value = if (self.value) 1 else 0,
+        };
+    }
 };
 
 pub const String = struct {
@@ -123,6 +144,12 @@ pub const String = struct {
         try writer.print("{s}", .{self.value});
     }
 
+    pub fn hashKey(self: String) HashKey {
+        return HashKey{
+            .type = .string,
+            .value = std.hash.Fnv1a_64.hash(self.value),
+        };
+    }
 };
 
 pub const ReturnValue = struct {
@@ -191,7 +218,71 @@ pub const Array = struct {
     }
 };
 
+pub const HashKey = struct {
+    type: ObjectType,
+    value: u64,
+};
+
+pub const HashPair = struct {
+    key: Object,
+    value: Object,
+};
+
+pub const Hash = struct {
+    pairs: std.AutoHashMap(HashKey, HashPair),
+
+    pub fn deinit(self: *Hash) void {
+        self.pairs.deinit();
+    }
+
+    pub fn format(self: Hash, writer: anytype) !void {
+        try writer.writeAll("{");
+        var it = self.pairs.valueIterator();
+        var i: usize = 0;
+        while (it.next()) |pair| {
+            if (i > 0) {
+                try writer.writeAll(", ");
+            }
+            try writer.print("{f}: {f}", .{ pair.key, pair.value });
+            i += 1;
+        }
+        try writer.writeAll("}");
+    }
+};
+
 pub const TRUE = Object{ .boolean = Boolean{ .value = true } };
 pub const FALSE = Object{ .boolean = Boolean{ .value = false } };
 pub const NULL = Object{ .null = Null{} };
 
+test "testStringHashKey" {
+    const hello1 = &String{ .value = "Hello World" };
+    const hello2 = &String{ .value = "Hello World" };
+    const diff1 = &String{ .value = "My name is johnny" };
+    const diff2 = &String{ .value = "My name is johnny" };
+
+    try std.testing.expectEqual(hello1.hashKey(), hello2.hashKey());
+    try std.testing.expectEqual(diff1.hashKey(), diff2.hashKey());
+    try std.testing.expect(hello1.hashKey().value != diff1.hashKey().value);
+}
+
+test "testIntegerHashKey" {
+    const int1 = Integer{ .value = 5 };
+    const int2 = Integer{ .value = 5 };
+    const diff1 = Integer{ .value = 10 };
+    const neg1 = Integer{ .value = -5 };
+
+    try std.testing.expectEqual(int1.hashKey(), int2.hashKey());
+    try std.testing.expect(int1.hashKey().value != diff1.hashKey().value);
+    try std.testing.expect(int1.hashKey().value != neg1.hashKey().value);
+}
+
+test "testBooleanHashKey" {
+    const true1 = Boolean{ .value = true };
+    const true2 = Boolean{ .value = true };
+    const false1 = Boolean{ .value = false };
+    const false2 = Boolean{ .value = false };
+
+    try std.testing.expectEqual(true1.hashKey(), true2.hashKey());
+    try std.testing.expectEqual(false1.hashKey(), false2.hashKey());
+    try std.testing.expect(true1.hashKey().value != false1.hashKey().value);
+}

@@ -25,6 +25,7 @@ pub const TokenType = enum {
     // 구분자
     comma,
     semicolon,
+    colon,
 
     lparen,
     rparen,

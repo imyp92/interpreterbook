@@ -204,6 +204,7 @@ pub const Parser = struct {
             .true, .false => parseBoolean,
             .string => parseString,
             .lbracket => parseArrayLiteral,
+            .lbrace => parseHashLiteral,
             .bang, .minus => parsePrefixExpression,
             .lparen => parseGroupedExpression,
             .@"if" => parseIfExpression,
@@ -323,6 +324,54 @@ pub const Parser = struct {
         } };
 
         return expr_ptr;
+    }
+
+    fn parseHashLiteral(self: *Parser) ParseError!*const ast.Expression {
+        const tok = self.cur_token;
+        const pairs = try self.parseHashPairs();
+        errdefer {
+            for (pairs) |pair| pair.deinit(self.allocator);
+            self.allocator.free(pairs);
+        }
+
+        const expr_ptr = try self.allocator.create(ast.Expression);
+        expr_ptr.* = ast.Expression{ .hash_literal = .{
+            .token = tok,
+            .pairs = pairs,
+        } };
+
+        return expr_ptr;
+    }
+
+    fn parseHashPairs(self: *Parser) ParseError![]const ast.HashPair {
+        var list = std.ArrayList(ast.HashPair).empty;
+
+        while (!self.peekTokenIs(.rbrace)) {
+            self.nextToken();
+            const key = try self.parseExpression(.lowest);
+            defer self.allocator.destroy(key);
+
+            if (!self.expectPeek(.colon)) {
+                return error.ParseFailed;
+            }
+
+            self.nextToken();
+            const val = try self.parseExpression(.lowest);
+            defer self.allocator.destroy(val);
+
+            try list.append(self.allocator, .{
+                .key = key.*,
+                .value = val.*,
+            });
+
+            if (!self.peekTokenIs(.rbrace) and !self.expectPeek(.comma)) {
+                return error.ParseFailed;
+            }
+        }
+        if (!self.expectPeek(.rbrace)) {
+            return error.ParseFailed;
+        }
+        return try list.toOwnedSlice(self.allocator);
     }
 
     fn parseIndexExpression(self: *Parser, left: *const ast.Expression) ParseError!*const ast.Expression {
@@ -857,6 +906,91 @@ test "testParsingIndexExpressions" {
 
     try testIdentifier(exp.left, "myArray");
     try testInfixExpression(exp.index, 1, "+", 1);
+}
+
+test "testParsingHashLiteralsStringKey" {
+    const input = "{\"one\": 1, \"two\": 2, \"three\": 3}";
+
+    const program = try parseAndCheck(input, std.testing.allocator);
+    defer program.deinit(std.testing.allocator);
+
+    if (program.statements.len != 1) {
+        std.debug.print("program.statements does not contain 1 statements. got {d}\n", .{program.statements.len});
+        return error.StatementsCountMismatch;
+    }
+    const exp = switch (program.statements[0]) {
+        .expression_statement => |es| switch (es.expression.*) {
+            .hash_literal => |hl| hl,
+            else => return error.NotAnHashLiteral,
+        },
+        else => return error.NotAnExpressionStatement,
+    };
+
+    const expected = [_]struct {
+        key: []const u8,
+        value: i64,
+    }{
+        .{ .key = "one", .value = 1 },
+        .{ .key = "two", .value = 2 },
+        .{ .key = "three", .value = 3 },
+    };
+
+    try std.testing.expectEqual(@as(usize, 3), exp.pairs.len);
+    for (expected, exp.pairs) |expected_pair, actual_pair| {
+        try testStringLiteral(&actual_pair.key, expected_pair.key);
+        try testIntegerLiteral(&actual_pair.value, expected_pair.value);
+    }
+}
+
+test "testParsingHashLiteralsWithExpressions" {
+    const input = "{\"one\": 0 + 1, \"two\": 10 - 8, \"three\": 15 / 5}";
+
+    const program = try parseAndCheck(input, std.testing.allocator);
+    defer program.deinit(std.testing.allocator);
+
+    if (program.statements.len != 1) {
+        std.debug.print("program.statements does not contain 1 statements. got {d}\n", .{program.statements.len});
+        return error.StatementsCountMismatch;
+    }
+    const exp = switch (program.statements[0]) {
+        .expression_statement => |es| switch (es.expression.*) {
+            .hash_literal => |hl| hl,
+            else => return error.NotAnHashLiteral,
+        },
+        else => return error.NotAnExpressionStatement,
+    };
+
+    try std.testing.expectEqual(@as(usize, 3), exp.pairs.len);
+
+    try testStringLiteral(&exp.pairs[0].key, "one");
+    try testInfixExpression(&exp.pairs[0].value, 0, "+", 1);
+
+    try testStringLiteral(&exp.pairs[1].key, "two");
+    try testInfixExpression(&exp.pairs[1].value, 10, "-", 8);
+
+    try testStringLiteral(&exp.pairs[2].key, "three");
+    try testInfixExpression(&exp.pairs[2].value, 15, "/", 5);
+}
+
+test "testParsingEmptyHashLiteral" {
+    const input = "{}";
+
+    const program = try parseAndCheck(input, std.testing.allocator);
+    defer program.deinit(std.testing.allocator);
+
+    if (program.statements.len != 1) {
+        std.debug.print("program.statements does not contain 1 statements. got {d}\n", .{program.statements.len});
+        return error.StatementsCountMismatch;
+    }
+    const exp = switch (program.statements[0]) {
+        .expression_statement => |es| switch (es.expression.*) {
+            .hash_literal => |hl| hl,
+            else => return error.NotAnHashLiteral,
+        },
+        else => return error.NotAnExpressionStatement,
+    };
+
+    try std.testing.expectEqual(@as(usize, 0), exp.pairs.len);
 }
 
 test "testParsingPrefixExpressions" {

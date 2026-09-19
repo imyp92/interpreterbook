@@ -63,6 +63,7 @@ pub const Expression = union(enum) {
     boolean_literal: BooleanLiteral,
     string_literal: StringLiteral,
     array_literal: ArrayLiteral,
+    hash_literal: HashLiteral,
     index_expression: IndexExpression,
     prefix_expression: PrefixExpression,
     infix_expression: InfixExpression,
@@ -77,6 +78,7 @@ pub const Expression = union(enum) {
             .boolean_literal => {},
             .string_literal => {},
             .array_literal => |al| al.deinit(allocator),
+            .hash_literal => |hl| hl.deinit(allocator),
             .index_expression => |ie| ie.deinit(allocator),
             .prefix_expression => |pe| pe.deinit(allocator),
             .infix_expression => |ie| ie.deinit(allocator),
@@ -276,6 +278,43 @@ pub const ArrayLiteral = struct {
             try writer.print("{f}", .{elm});
         }
         try writer.writeAll("]");
+    }
+};
+
+pub const HashPair = struct {
+    key: Expression,
+    value: Expression,
+
+    pub fn deinit(self: HashPair, allocator: std.mem.Allocator) void {
+        self.key.deinit(allocator);
+        self.value.deinit(allocator);
+    }
+
+    pub fn format(self: HashPair, writer: anytype) !void {
+        try writer.print("{f}: {f}", .{ self.key, self.value });
+    }
+};
+
+pub const HashLiteral = struct {
+    token: token.Token,
+    pairs: []const HashPair,
+
+    pub fn deinit(self: HashLiteral, allocator: std.mem.Allocator) void {
+        for (self.pairs) |pair| {
+            pair.deinit(allocator);
+        }
+        allocator.free(self.pairs);
+    }
+
+    pub fn format(self: HashLiteral, writer: anytype) !void {
+        try writer.writeAll("{");
+        for (self.pairs, 0..) |pair, i| {
+            if (i > 0) {
+                try writer.writeAll(", ");
+            }
+            try writer.print("{f}", .{pair});
+        }
+        try writer.writeAll("}");
     }
 };
 
