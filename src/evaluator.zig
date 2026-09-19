@@ -663,7 +663,7 @@ fn testIntegerObject(obj: object.Object, expected: i64) !void {
     const int_obj = switch (obj) {
         .integer => |i| i,
         else => {
-            std.debug.print("expected object to be Integer, got {any}\n", .{obj});
+            std.debug.print("expected object to be Integer, got {f}\n", .{obj});
             return error.NotAnIntegerObject;
         },
     };
@@ -674,7 +674,7 @@ fn testBooleanObject(obj: object.Object, expected: bool) !void {
     const bool_obj = switch (obj) {
         .boolean => |b| b,
         else => {
-            std.debug.print("expected object to be Boolean, got {any}\n", .{obj});
+            std.debug.print("expected object to be Boolean, got {f}\n", .{obj});
             return error.NotAnBooleanObject;
         },
     };
@@ -685,7 +685,7 @@ fn testStringObject(obj: object.Object, expected: []const u8) !void {
     const string_obj = switch (obj) {
         .string => |s| s,
         else => {
-            std.debug.print("expected object to be String, got {any}\n", .{obj});
+            std.debug.print("expected object to be String, got {f}\n", .{obj});
             return error.NotAnStringObject;
         },
     };
@@ -696,7 +696,7 @@ fn testNullObject(obj: object.Object) !void {
     switch (obj) {
         .null => {},
         else => {
-            std.debug.print("expected object to be NULL, got {any}\n", .{obj});
+            std.debug.print("expected object to be NULL, got {f}\n", .{obj});
             return error.NotANullObject;
         },
     }
@@ -706,7 +706,7 @@ fn testErrorObject(obj: object.Object, expected: []const u8) !void {
     const err_obj = switch (obj) {
         .error_object => |e| e,
         else => {
-            std.debug.print("expected object to be Error, got {any}\n", .{obj});
+            std.debug.print("expected object to be Error, got {f}\n", .{obj});
             return error.NotAnErrorObject;
         },
     };
