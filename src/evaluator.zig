@@ -296,7 +296,7 @@ fn evalIndexExpression(left: object.Object, index: object.Object, allocator: std
     } else if (left == .hash) {
         return evalHashIndexExpression(left.hash, index, allocator);
     }
-    return try newError(allocator, "index operator not supported|: {s}", .{left.typeName()});
+    return try newError(allocator, "index operator not supported: {s}", .{left.typeName()});
 }
 
 fn evalArrayIndexExpression(array: object.Array, index: object.Integer) object.Object {
